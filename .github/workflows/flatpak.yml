@@ -375,7 +375,7 @@ jobs:
             --description 'Flatpak runtime/dependency drift (advisory)' --force >/dev/null 2>&1 || true
           title="Flatpak dependency drift: Freedesktop runtime"
           existing="$(gh issue list --label flatpak-dependency --state open \
-            --json number,title --jq "[.[] | select(.title == \"$title\")] | first | .number // empty")"
+            --json number,title --jq "[.[] | select(.title == \"$title\")] | first | .number // empty" || true)"
 
           if [ -z "$published_branch" ]; then
             echo "nothing published yet; nothing to compare"
@@ -392,7 +392,7 @@ jobs:
           else
             for n in $(gh issue list --label flatpak-dependency --state open \
                 --json number,title \
-                --jq "[.[] | select(.title == \"$title\")][].number"); do
+                --jq "[.[] | select(.title == \"$title\")][].number" || true); do
               gh issue close "$n" --comment "Published runtime is current (${newest})."
             done
           fi
