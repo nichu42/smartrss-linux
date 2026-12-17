@@ -13,7 +13,15 @@ product here. The binary is repackaged unchanged; upstream previously
 agreed to packaging help from the maintainer, and public redistribution
 should still be flagged to the author when the upstream PR is sent.
 
-- Repository: `nichu42/smartrss-linux` (public). Default branch: `main`.
+- Repository: `nichu42/smartrss-linux` (public **fork** of
+  `VinsonGuo/SmartRSS-Linux`; keep the fork relationship intact — it is
+  what makes an upstream PR possible). Default branch: `main` (this
+  packaging tree, force-pushed root history so the fork does not carry
+  upstream's `bundle.zip` blobs in its default tree).
+- `upstream` branch: pristine mirror of upstream `main` at fork time
+  (README + bundle.zip + screenshots). Reference only — builds always
+  use upstream **release assets**, never this branch. The fork inherits
+  upstream's ~263 MB history; that is expected, do not try to shrink it.
 - AppImage: single-file artifact with Gear Lever `.zsync` updates.
 - Flatpak: signed OSTree repository on GitHub Pages plus a single-file
   `.flatpak` bundle attached to each release. Flathub is out of scope.
