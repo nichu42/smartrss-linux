@@ -61,6 +61,7 @@ jobs:
         id: resolve
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_FORCE: ${{ inputs.force }}
         run: |
@@ -95,6 +96,12 @@ jobs:
             fi
             # Release exists without a .flatpak (created by the AppImage
             # workflow first): build into the same tag.
+          fi
+
+          # Push runs are canaries (publish job is gated off for them):
+          # always build so packaging changes get tested before release.
+          if [ "$EVENT_NAME" = "push" ]; then
+            should_build=true
           fi
 
           {
