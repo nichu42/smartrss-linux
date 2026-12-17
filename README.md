@@ -1,7 +1,6 @@
 # SmartRSS for Linux (unofficial AppImage and Flatpak builds)
 
-[![Build Linux AppImage](https://github.com/nichu42/smartrss-linux/actions/workflows/build-appimage.yml/badge.svg)](https://github.com/nichu42/smartrss-linux/actions/workflows/build-appimage.yml)
-[![Build Flatpak](https://github.com/nichu42/smartrss-linux/actions/workflows/flatpak.yml/badge.svg)](https://github.com/nichu42/smartrss-linux/actions/workflows/flatpak.yml)
+[![Package upstream release](https://github.com/nichu42/smartrss-linux/actions/workflows/package-release.yml/badge.svg)](https://github.com/nichu42/smartrss-linux/actions/workflows/package-release.yml)
 
 Unofficial, automatically rebuilt Linux **AppImage** and **Flatpak** packages
 of [SmartRSS](https://vinsonguo.github.io/projects/smartrss/), the

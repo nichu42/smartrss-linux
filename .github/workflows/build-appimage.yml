@@ -1,99 +1,77 @@
 # SPDX-License-Identifier: MIT
 #
-# Build and publish the SmartRSS AppImage from the newest upstream release
-# bundle. See AGENTS.md for the invariants this workflow upholds (read-only
+# Reusable pipeline: build and publish the SmartRSS AppImage for a target
+# already resolved by package-release.yml (the single scheduled resolver).
+# See AGENTS.md for the invariants this workflow upholds (read-only
 # build job, draft-then-verify publish, pinned actions/runners).
 
 name: Build Linux AppImage
 
 on:
-  schedule:
-    - cron: '23 1,7,13,19 * * *'
-  workflow_dispatch:
+  workflow_call:
     inputs:
       tag:
-        description: 'Upstream tag to package (empty = latest upstream release)'
+        description: 'Upstream tag to package (already resolved by package-release.yml)'
         type: string
-        default: ''
-      force:
-        description: 'Rebuild even if this version was already published (new -rN revision)'
-        type: boolean
-        default: false
+        required: true
+      release_tag:
+        description: 'Packaging release tag to publish to (already resolved)'
+        type: string
+        required: true
       publish:
         description: 'Publish the release (false = canary, build+smoke only)'
         type: boolean
+        required: false
         default: true
 
-permissions: {}
+# No top-level permissions here: the caller grants the maximum and each
+# job below narrows it (read-only builds, write-only publish).
 
 concurrency:
   group: build-appimage
   cancel-in-progress: false
 
 jobs:
-  resolve:
-    name: Resolve upstream version
+  context:
+    name: Resolve packaging target
     runs-on: ubuntu-24.04
     permissions:
       contents: read
     outputs:
-      should_build: ${{ steps.resolve.outputs.should_build }}
-      upstream_tag: ${{ steps.resolve.outputs.upstream_tag }}
-      version: ${{ steps.resolve.outputs.version }}
-      release_tag: ${{ steps.resolve.outputs.release_tag }}
+      should_build: ${{ steps.context.outputs.should_build }}
+      upstream_tag: ${{ steps.context.outputs.upstream_tag }}
+      version: ${{ steps.context.outputs.version }}
+      release_tag: ${{ steps.context.outputs.release_tag }}
     steps:
-      - name: Decide what to build
-        id: resolve
+      - name: Use the caller's resolved target
+        id: context
         env:
-          GH_TOKEN: ${{ github.token }}
           INPUT_TAG: ${{ inputs.tag }}
-          INPUT_FORCE: ${{ inputs.force }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
-          if [ -n "$INPUT_TAG" ]; then
-            upstream_tag="$INPUT_TAG"
-          else
-            upstream_tag="$(gh api repos/VinsonGuo/SmartRSS-Linux/releases/latest --jq .tag_name)"
-          fi
-          version="$upstream_tag"
-          base="v$version"
-          release_tag="$base"
-          should_build=true
-
-          release_exists() {
-            gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$1" >/dev/null 2>&1
-          }
-          release_has_appimage() {
-            gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$1" \
-              --jq '.assets[].name' 2>/dev/null | grep -q '\.AppImage$'
-          }
-
-          if release_exists "$base"; then
-            if release_has_appimage "$base"; then
-              if [ "$INPUT_FORCE" = "true" ]; then
-                n=1
-                while release_exists "${base}-r${n}"; do n=$((n + 1)); done
-                release_tag="${base}-r${n}"
-              else
-                should_build=false
-              fi
-            fi
-            # Release exists without an AppImage (created by flatpak.yml
-            # first): build into the same tag.
+          # The single scheduled resolver in package-release.yml has already
+          # decided whether to invoke this pipeline (and the exact -rN
+          # revision on forced rebuilds); trust it verbatim.
+          upstream_tag="$INPUT_TAG"
+          release_tag="$INPUT_RELEASE_TAG"
+          if [ -z "$upstream_tag" ] || [ -z "$release_tag" ]; then
+            echo "::error::workflow_call inputs tag/release_tag are required"
+            exit 1
           fi
 
           {
             echo "upstream_tag=$upstream_tag"
-            echo "version=$version"
+            echo "version=$upstream_tag"
             echo "release_tag=$release_tag"
-            echo "should_build=$should_build"
+            echo "should_build=true"
           } >> "$GITHUB_OUTPUT"
-          echo "upstream=$upstream_tag release=$release_tag should_build=$should_build"
+          echo "upstream=$upstream_tag release=$release_tag"
 
   build:
     name: Build AppImage
-    needs: resolve
-    if: needs.resolve.outputs.should_build == 'true'
+    needs: context
+    if: needs.context.outputs.should_build == 'true'
     # Build on the oldest supported Ubuntu so the bundled ldd closure
     # stays compatible with the glibc >= 2.34 floor (see build script).
     runs-on: ubuntu-22.04
@@ -115,7 +93,7 @@ jobs:
 
       - name: Build AppImage
         env:
-          UPSTREAM_TAG: ${{ needs.resolve.outputs.upstream_tag }}
+          UPSTREAM_TAG: ${{ needs.context.outputs.upstream_tag }}
         run: tools/build-appimage.sh "$UPSTREAM_TAG"
 
       - name: Assert artifact
@@ -174,7 +152,7 @@ jobs:
 
   publish:
     name: Publish release
-    needs: [resolve, smoke-2204]
+    needs: [context, smoke-2204]
     if: ${{ needs.smoke-2204.result == 'success' && (github.event_name == 'schedule' || inputs.publish) }}
     runs-on: ubuntu-24.04
     permissions:
@@ -193,8 +171,8 @@ jobs:
         id: rel
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.resolve.outputs.release_tag }}
-          VERSION: ${{ needs.resolve.outputs.version }}
+          RELEASE_TAG: ${{ needs.context.outputs.release_tag }}
+          VERSION: ${{ needs.context.outputs.version }}
         run: |
           set -euo pipefail
           tar -xf appimage-dist.tar
@@ -218,7 +196,7 @@ jobs:
       - name: Upload assets
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.resolve.outputs.release_tag }}
+          RELEASE_TAG: ${{ needs.context.outputs.release_tag }}
         run: |
           set -euo pipefail
           gh release upload "$RELEASE_TAG" \
@@ -237,7 +215,7 @@ jobs:
       - name: Verify uploaded assets, then publish
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.resolve.outputs.release_tag }}
+          RELEASE_TAG: ${{ needs.context.outputs.release_tag }}
         run: |
           set -euo pipefail
           mkdir -p verify
@@ -246,7 +224,7 @@ jobs:
             --pattern 'SmartRSS-*-x86_64.AppImage.zsync' \
             --pattern 'SHA256SUMS'
           (cd verify && sha256sum -c SHA256SUMS)
-          # Refresh notes (covers a release first created by flatpak.yml)
+          # Refresh notes (covers a release first created by the Flatpak pipeline)
           # and un-draft if needed.
           gh release edit "$RELEASE_TAG" --notes-file release-notes.md \
             --title "SmartRSS ${RELEASE_TAG#v}"
@@ -264,7 +242,7 @@ jobs:
       - name: Open or update the build-failure issue
         env:
           GH_TOKEN: ${{ github.token }}
-          UPSTREAM_TAG: ${{ needs.resolve.outputs.upstream_tag }}
+          UPSTREAM_TAG: ${{ needs.context.outputs.upstream_tag }}
         run: |
           set -euo pipefail
           gh label create build-failure --color B60205 \
@@ -282,7 +260,7 @@ jobs:
 
   report-success:
     name: Close stale failure issues
-    needs: [resolve, publish]
+    needs: [context, publish]
     if: ${{ needs.publish.result == 'success' && github.event_name == 'schedule' }}
     runs-on: ubuntu-24.04
     permissions:
@@ -292,7 +270,7 @@ jobs:
       - name: Close build-failure issues for this version
         env:
           GH_TOKEN: ${{ github.token }}
-          UPSTREAM_TAG: ${{ needs.resolve.outputs.upstream_tag }}
+          UPSTREAM_TAG: ${{ needs.context.outputs.upstream_tag }}
         run: |
           set -euo pipefail
           title="Build failure: SmartRSS $UPSTREAM_TAG (AppImage)"

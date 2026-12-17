@@ -77,7 +77,7 @@ jobs:
             age_hours=$(( ( $(date +%s) - published_epoch ) / 3600 ))
             if [ "$age_hours" -ge 24 ]; then
               open_issue release-missing "$title" \
-                "Upstream SmartRSS ${upstream_tag} was published ${age_hours}h ago but there is no v${upstream_tag} release in this repository. Check that the build-appimage/flatpak schedules are enabled; force a rebuild if needed." \
+                "Upstream SmartRSS ${upstream_tag} was published ${age_hours}h ago but there is no v${upstream_tag} release in this repository. Check that the package-release schedule is enabled; dispatch it manually if needed." \
                 B60205 "Upstream release not packaged"
             else
               echo "grace period: release is ${age_hours}h old"

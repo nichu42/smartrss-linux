@@ -102,19 +102,26 @@ should still be flagged to the author when the upstream PR is sent.
 
 ## CI
 
-- `build-appimage.yml`: schedule every 6h (offset `:23`) + dispatch
-  (`tag`, `force`, `publish`). Jobs: `resolve` → `build` → `smoke-2204` →
-  `publish`, plus `report-failure`/`report-success` issue bookkeeping.
-- `flatpak.yml`: schedule every 6h (offset `:37`) + dispatch
-  (`tag`, `force`, `publish`). Jobs: `resolve` → `build` (offline source
-  build + unsigned test bundle + smoke) → `publish` (sign, Pages,
-  attach bundle to the GitHub release) plus advisory
-  `dependency-check` (never gates) and failure/success reporting.
+- `package-release.yml`: the **single scheduled resolver**. Every 6h
+  (offset `:17`) it resolves the upstream tag once, decides per format
+  whether packaging is needed (and the exact `-rN` revision when forced),
+  then calls the reusable pipelines. Manual dispatch supports
+  `tag`/`force`/`publish`/`target` (all|appimage|flatpak). The Flatpak
+  call is serialized after the AppImage call (no draft-release race) but
+  runs regardless of its result. Also hosts the advisory
+  `dependency-check` job (never gates).
+- `build-appimage.yml`: reusable pipeline (`workflow_call` only) —
+  `context` → `build` → `smoke-2204` → `publish`, plus
+  `report-failure`/`report-success` issue bookkeeping.
+- `flatpak.yml`: reusable pipeline (`workflow_call`) + push canaries on
+  packaging paths (build+smoke, publish gated off). Jobs: `context` →
+  `build` (offline source build + unsigned test bundle + smoke) →
+  `publish` (sign, Pages, attach bundle) plus failure/success reporting.
 - `lint.yml`: shellcheck, `node --check`, desktop/metainfo validation,
   workflow YAML parse. `upstream-health.yml`: daily release-missing and
   icon-drift issue bookkeeping. `keepalive.yml`: monthly empty commit.
 
-Both publish flows tolerate either workflow creating the `v<version>`
+Both publish flows tolerate either pipeline creating the `v<version>`
 release first: the second one uploads missing assets with `--clobber`
 instead of failing. Tags: `v<version>` first build, `v<version>-rN` for
 forced rebuilds.
@@ -154,8 +161,11 @@ save a file via a dialog, and update once via Gear Lever (AppImage) or
 
 ## Common tasks
 
-- **New upstream release**: nothing (schedules). Wrong build →
-  `gh workflow run build-appimage.yml -f force=true` (and flatpak.yml).
+- **New upstream release**: nothing (the `package-release` schedule
+  resolves it). Wrong build →
+  `gh workflow run package-release.yml -f force=true`
+  (add `-f target=appimage|flatpak` for one format, `-f publish=false`
+  for a canary).
 - **Icon drift**: `icon-drift` issue → replace
   `packaging/icons/icon-1024.png` from the new bundle, update
   `ICON_SOURCE_SHA256`, run `tools/make-icons.sh`, commit, push.

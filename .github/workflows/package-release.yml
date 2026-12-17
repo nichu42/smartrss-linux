@@ -1,0 +1,208 @@
+# SPDX-License-Identifier: MIT
+#
+# Single scheduled resolver for upstream releases.
+#
+# There is one upstream source bundle per tag, so there is one place that
+# polls for it: this workflow runs every six hours, resolves the newest
+# upstream tag once, decides per format whether packaging is needed (and
+# the exact -rN revision on forced rebuilds), then calls the reusable
+# AppImage and Flatpak pipelines. The Flatpak call is serialized after the
+# AppImage call so the two never race to create the same draft release;
+# it still runs if the AppImage pipeline fails.
+#
+# Manual runs can target one format, force a revision, or canary with
+# publish=false. See AGENTS.md.
+
+name: Package upstream release
+
+on:
+  schedule:
+    - cron: '17 1,7,13,19 * * *'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Upstream tag to package (empty = latest upstream release)'
+        type: string
+        default: ''
+      force:
+        description: 'Rebuild formats whose asset already exists (new -rN revision)'
+        type: boolean
+        default: false
+      publish:
+        description: 'Publish releases (false = canary, build+smoke only)'
+        type: boolean
+        default: true
+      target:
+        description: 'Which format(s) to package'
+        type: choice
+        options: [all, appimage, flatpak]
+        default: all
+
+permissions: {}
+
+concurrency:
+  group: package-release
+  cancel-in-progress: false
+
+env:
+  PAGES_URL: https://nichu42.github.io/smartrss-linux/flatpak
+
+jobs:
+  resolve:
+    name: Resolve upstream release once
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      upstream_tag: ${{ steps.resolve.outputs.upstream_tag }}
+      version: ${{ steps.resolve.outputs.version }}
+      appimage_should_build: ${{ steps.resolve.outputs.appimage_should_build }}
+      appimage_release_tag: ${{ steps.resolve.outputs.appimage_release_tag }}
+      flatpak_should_build: ${{ steps.resolve.outputs.flatpak_should_build }}
+      flatpak_release_tag: ${{ steps.resolve.outputs.flatpak_release_tag }}
+    steps:
+      - name: Decide per-format builds from the one upstream tag
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_TAG" ]; then
+            upstream_tag="$INPUT_TAG"
+          else
+            upstream_tag="$(gh api repos/VinsonGuo/SmartRSS-Linux/releases/latest --jq .tag_name)"
+          fi
+          version="$upstream_tag"
+          base="v$version"
+
+          release_exists() {
+            gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$1" >/dev/null 2>&1
+          }
+          next_revision() {
+            n=1
+            while release_exists "${base}-r${n}"; do n=$((n + 1)); done
+            printf '%s' "${base}-r${n}"
+          }
+
+          appimage_release_tag="$base"
+          appimage_should_build=true
+          flatpak_release_tag="$base"
+          flatpak_should_build=true
+
+          if release_exists "$base"; then
+            base_assets="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${base}" \
+              --jq '.assets[].name' 2>/dev/null || true)"
+            if printf '%s\n' "$base_assets" | grep -q '\.AppImage$'; then
+              if [ "$INPUT_FORCE" = "true" ]; then
+                appimage_release_tag="$(next_revision)"
+              else
+                appimage_should_build=false
+              fi
+            fi
+            if printf '%s\n' "$base_assets" | grep -q '\.flatpak$'; then
+              if [ "$INPUT_FORCE" = "true" ]; then
+                flatpak_release_tag="$(next_revision)"
+              else
+                flatpak_should_build=false
+              fi
+            fi
+            # Base release exists without a format's asset (created by the
+            # other pipeline first): build into the same tag.
+          fi
+
+          {
+            echo "upstream_tag=$upstream_tag"
+            echo "version=$version"
+            echo "appimage_should_build=$appimage_should_build"
+            echo "appimage_release_tag=$appimage_release_tag"
+            echo "flatpak_should_build=$flatpak_should_build"
+            echo "flatpak_release_tag=$flatpak_release_tag"
+          } >> "$GITHUB_OUTPUT"
+          echo "upstream=$upstream_tag appimage=$appimage_should_build ($appimage_release_tag) flatpak=$flatpak_should_build ($flatpak_release_tag)"
+
+  appimage:
+    name: Package AppImage
+    needs: resolve
+    if: ${{ needs.resolve.outputs.appimage_should_build == 'true' && (github.event_name == 'schedule' || inputs.target == 'all' || inputs.target == 'appimage') }}
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    uses: ./.github/workflows/build-appimage.yml
+    with:
+      tag: ${{ needs.resolve.outputs.upstream_tag }}
+      release_tag: ${{ needs.resolve.outputs.appimage_release_tag }}
+      publish: ${{ github.event_name == 'schedule' || inputs.publish }}
+
+  flatpak:
+    name: Package Flatpak
+    needs: [resolve, appimage]
+    # Serialized after AppImage (see header), but runs regardless of its
+    # result — one format failing must not block the other.
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && needs.resolve.outputs.flatpak_should_build == 'true' && (github.event_name == 'schedule' || inputs.target == 'all' || inputs.target == 'flatpak') }}
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+      attestations: write
+    secrets:
+      FLATPAK_GPG_PRIVATE_KEY: ${{ secrets.FLATPAK_GPG_PRIVATE_KEY }}
+      FLATPAK_GPG_KEY_ID: ${{ secrets.FLATPAK_GPG_KEY_ID }}
+    uses: ./.github/workflows/flatpak.yml
+    with:
+      tag: ${{ needs.resolve.outputs.upstream_tag }}
+      release_tag: ${{ needs.resolve.outputs.flatpak_release_tag }}
+      publish: ${{ github.event_name == 'schedule' || inputs.publish }}
+
+  dependency-check:
+    name: Flatpak dependency check (advisory)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Compare published runtime with newest Freedesktop runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          sudo apt-get update >/dev/null
+          sudo apt-get install -y --no-install-recommends flatpak jq >/dev/null
+          newest="$(tools/resolve-runtime.sh || true)"
+          published_runtime="$(curl -fsSL "${PAGES_URL}/build-info.json" 2>/dev/null \
+            | jq -r '.runtime // empty' || true)"
+          published_branch="${published_runtime##*/}"
+          echo "newest=$newest published=${published_runtime:-<none>}"
+
+          gh label create flatpak-dependency --color FBCA04 \
+            --description 'Flatpak runtime/dependency drift (advisory)' --force >/dev/null 2>&1 || true
+          title="Flatpak dependency drift: Freedesktop runtime"
+          existing="$(gh issue list --label flatpak-dependency --state open \
+            --json number,title --jq "[.[] | select(.title == \"$title\")] | first | .number // empty" || true)"
+
+          if [ -z "$published_branch" ]; then
+            echo "nothing published yet; nothing to compare"
+            exit 0
+          fi
+
+          if [ "$newest" != "$published_branch" ]; then
+            body="Published Flatpak uses org.freedesktop.Platform//${published_branch}; newest available is //${newest}. The next packaging run will pick it up automatically if the manifest still builds. This issue is advisory and never gates a release."
+            if [ -n "$existing" ]; then
+              gh issue comment "$existing" --body "$body"
+            else
+              gh issue create --title "$title" --label flatpak-dependency --body "$body"
+            fi
+          else
+            for n in $(gh issue list --label flatpak-dependency --state open \
+                --json number,title \
+                --jq "[.[] | select(.title == \"$title\")][].number" || true); do
+              gh issue close "$n" --comment "Published runtime is current (${newest})."
+            done
+          fi
+          exit 0

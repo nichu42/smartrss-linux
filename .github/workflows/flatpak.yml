@@ -1,29 +1,32 @@
 # SPDX-License-Identifier: MIT
 #
-# Build and publish the SmartRSS Flatpak: offline source build from the
-# pinned upstream bundle, unsigned test-bundle smoke, then (publish job
-# only) GPG-signed OSTree repo to GitHub Pages + bundle on the GitHub
-# release. See AGENTS.md and docs/flatpak.md.
+# Reusable pipeline: build and publish the SmartRSS Flatpak for a target
+# already resolved by package-release.yml (the single scheduled resolver):
+# offline source build from the pinned upstream bundle, unsigned
+# test-bundle smoke, then (publish job only) GPG-signed OSTree repo to
+# GitHub Pages + bundle on the GitHub release. Push runs are canaries
+# (build+smoke only). See AGENTS.md and docs/flatpak.md.
 
 name: Build Flatpak
 
 on:
-  schedule:
-    - cron: '37 2,8,14,20 * * *'
-  workflow_dispatch:
+  workflow_call:
     inputs:
       tag:
-        description: 'Upstream tag to package (empty = latest upstream release)'
+        description: 'Upstream tag to package (already resolved by package-release.yml)'
         type: string
-        default: ''
-      force:
-        description: 'Rebuild even if this version was already published (new -rN revision)'
-        type: boolean
-        default: false
+        required: true
+      release_tag:
+        description: 'Packaging release tag to publish to (already resolved)'
+        type: string
+        required: true
       publish:
         description: 'Publish signed repo + bundle (false = canary, build+smoke only)'
         type: boolean
+        required: false
         default: true
+  # Push runs are canaries only: build+smoke, never publish (the publish
+  # job gates on schedule/workflow_dispatch inherited from the caller).
   push:
     paths:
       - 'flatpak/**'
@@ -35,7 +38,8 @@ on:
       - 'tools/smoke-test-flatpak.sh'
       - '.github/workflows/flatpak.yml'
 
-permissions: {}
+# No top-level permissions here: the caller grants the maximum and each
+# job below narrows it (read-only builds, write-only publish).
 
 concurrency:
   group: flatpak
@@ -46,76 +50,55 @@ env:
   PAGES_URL: https://nichu42.github.io/smartrss-linux/flatpak
 
 jobs:
-  resolve:
-    name: Resolve upstream version
+  context:
+    name: Resolve packaging target
     runs-on: ubuntu-24.04
     permissions:
       contents: read
     outputs:
-      should_build: ${{ steps.resolve.outputs.should_build }}
-      upstream_tag: ${{ steps.resolve.outputs.upstream_tag }}
-      version: ${{ steps.resolve.outputs.version }}
-      release_tag: ${{ steps.resolve.outputs.release_tag }}
+      should_build: ${{ steps.context.outputs.should_build }}
+      upstream_tag: ${{ steps.context.outputs.upstream_tag }}
+      version: ${{ steps.context.outputs.version }}
+      release_tag: ${{ steps.context.outputs.release_tag }}
     steps:
-      - name: Decide what to build
-        id: resolve
+      - name: Use the caller's resolved target (or latest on push canaries)
+        id: context
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           INPUT_TAG: ${{ inputs.tag }}
-          INPUT_FORCE: ${{ inputs.force }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
-          if [ -n "$INPUT_TAG" ]; then
-            upstream_tag="$INPUT_TAG"
-          else
-            upstream_tag="$(gh api repos/VinsonGuo/SmartRSS-Linux/releases/latest --jq .tag_name)"
-          fi
-          version="$upstream_tag"
-          base="v$version"
-          release_tag="$base"
-          should_build=true
-
-          release_exists() {
-            gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$1" >/dev/null 2>&1
-          }
-          release_has_flatpak() {
-            gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$1" \
-              --jq '.assets[].name' 2>/dev/null | grep -q '\.flatpak$'
-          }
-
-          if release_exists "$base"; then
-            if release_has_flatpak "$base"; then
-              if [ "$INPUT_FORCE" = "true" ]; then
-                n=1
-                while release_exists "${base}-r${n}"; do n=$((n + 1)); done
-                release_tag="${base}-r${n}"
-              else
-                should_build=false
-              fi
-            fi
-            # Release exists without a .flatpak (created by the AppImage
-            # workflow first): build into the same tag.
-          fi
-
-          # Push runs are canaries (publish job is gated off for them):
-          # always build so packaging changes get tested before release.
           if [ "$EVENT_NAME" = "push" ]; then
-            should_build=true
+            # Direct push canary: package the newest upstream tag. The
+            # publish job stays gated off for push events.
+            upstream_tag="$(gh api repos/VinsonGuo/SmartRSS-Linux/releases/latest --jq .tag_name)"
+            release_tag="v${upstream_tag}"
+          else
+            # Called by package-release.yml, the single scheduled resolver,
+            # which has already decided whether to invoke this pipeline
+            # (and the exact -rN revision on forced rebuilds).
+            upstream_tag="$INPUT_TAG"
+            release_tag="$INPUT_RELEASE_TAG"
+            if [ -z "$upstream_tag" ] || [ -z "$release_tag" ]; then
+              echo "::error::workflow_call inputs tag/release_tag are required"
+              exit 1
+            fi
           fi
 
           {
             echo "upstream_tag=$upstream_tag"
-            echo "version=$version"
+            echo "version=$upstream_tag"
             echo "release_tag=$release_tag"
-            echo "should_build=$should_build"
+            echo "should_build=true"
           } >> "$GITHUB_OUTPUT"
-          echo "upstream=$upstream_tag release=$release_tag should_build=$should_build"
+          echo "upstream=$upstream_tag release=$release_tag"
 
   build:
     name: Build and smoke-test Flatpak
-    needs: resolve
-    if: needs.resolve.outputs.should_build == 'true'
+    needs: context
+    if: needs.context.outputs.should_build == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -133,12 +116,12 @@ jobs:
 
       - name: Build Flatpak
         env:
-          UPSTREAM_TAG: ${{ needs.resolve.outputs.upstream_tag }}
+          UPSTREAM_TAG: ${{ needs.context.outputs.upstream_tag }}
         run: tools/build-flatpak.sh "$UPSTREAM_TAG"
 
       - name: Validate desktop entry and metainfo
         env:
-          VERSION: ${{ needs.resolve.outputs.version }}
+          VERSION: ${{ needs.context.outputs.version }}
         run: |
           set -euo pipefail
           tools/render-metadata.sh /tmp/meta "$VERSION" "$(date -u +%F)" smartrss-flatpak
@@ -147,7 +130,7 @@ jobs:
 
       - name: Build unsigned test bundle and smoke-test it
         env:
-          VERSION: ${{ needs.resolve.outputs.version }}
+          VERSION: ${{ needs.context.outputs.version }}
         run: |
           set -euo pipefail
           tools/publish-flatpak-repo.sh build/flatpak-work/build \
@@ -170,7 +153,7 @@ jobs:
 
   publish:
     name: Sign and publish repository
-    needs: [resolve, build]
+    needs: [context, build]
     if: ${{ needs.build.result == 'success' && (github.event_name == 'schedule' || inputs.publish) }}
     runs-on: ubuntu-24.04
     permissions:
@@ -235,7 +218,7 @@ jobs:
       - name: Export signed repo and bundle
         if: steps.cfg.outputs.enabled == 'true'
         env:
-          VERSION: ${{ needs.resolve.outputs.version }}
+          VERSION: ${{ needs.context.outputs.version }}
           FLATPAK_GPG_KEY_ID: ${{ secrets.FLATPAK_GPG_KEY_ID }}
           GNUPGHOME: ${{ steps.gpg.outputs.gnupghome }}
         run: |
@@ -249,7 +232,7 @@ jobs:
       - name: Assemble Pages site
         if: steps.cfg.outputs.enabled == 'true'
         env:
-          VERSION: ${{ needs.resolve.outputs.version }}
+          VERSION: ${{ needs.context.outputs.version }}
           FLATPAK_GPG_KEY_ID: ${{ secrets.FLATPAK_GPG_KEY_ID }}
           GNUPGHOME: ${{ steps.gpg.outputs.gnupghome }}
           FINGERPRINT: ${{ steps.gpg.outputs.fingerprint }}
@@ -305,8 +288,8 @@ jobs:
         if: steps.cfg.outputs.enabled == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.resolve.outputs.release_tag }}
-          VERSION: ${{ needs.resolve.outputs.version }}
+          RELEASE_TAG: ${{ needs.context.outputs.release_tag }}
+          VERSION: ${{ needs.context.outputs.version }}
         run: |
           set -euo pipefail
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
@@ -339,7 +322,7 @@ jobs:
       - name: Verify deployed repository
         if: steps.cfg.outputs.enabled == 'true'
         env:
-          VERSION: ${{ needs.resolve.outputs.version }}
+          VERSION: ${{ needs.context.outputs.version }}
         run: |
           set -euo pipefail
           for attempt in $(seq 1 30); do
@@ -353,58 +336,6 @@ jobs:
           echo "::error::deployed build-info.json does not show $VERSION after 5 minutes"
           exit 1
 
-  dependency-check:
-    name: Flatpak dependency check (advisory)
-    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      issues: write
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-
-      - name: Compare published runtime with newest Freedesktop runtime
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -uo pipefail
-          sudo apt-get update >/dev/null
-          sudo apt-get install -y --no-install-recommends flatpak jq >/dev/null
-          newest="$(tools/resolve-runtime.sh || true)"
-          published_runtime="$(curl -fsSL "${PAGES_URL}/build-info.json" 2>/dev/null \
-            | jq -r '.runtime // empty' || true)"
-          published_branch="${published_runtime##*/}"
-          echo "newest=$newest published=${published_runtime:-<none>}"
-
-          gh label create flatpak-dependency --color FBCA04 \
-            --description 'Flatpak runtime/dependency drift (advisory)' --force >/dev/null 2>&1 || true
-          title="Flatpak dependency drift: Freedesktop runtime"
-          existing="$(gh issue list --label flatpak-dependency --state open \
-            --json number,title --jq "[.[] | select(.title == \"$title\")] | first | .number // empty" || true)"
-
-          if [ -z "$published_branch" ]; then
-            echo "nothing published yet; nothing to compare"
-            exit 0
-          fi
-
-          if [ "$newest" != "$published_branch" ]; then
-            body="Published Flatpak uses org.freedesktop.Platform//${published_branch}; newest available is //${newest}. The next packaging run will pick it up automatically if the manifest still builds. This issue is advisory and never gates a release."
-            if [ -n "$existing" ]; then
-              gh issue comment "$existing" --body "$body"
-            else
-              gh issue create --title "$title" --label flatpak-dependency --body "$body"
-            fi
-          else
-            for n in $(gh issue list --label flatpak-dependency --state open \
-                --json number,title \
-                --jq "[.[] | select(.title == \"$title\")][].number" || true); do
-              gh issue close "$n" --comment "Published runtime is current (${newest})."
-            done
-          fi
-          exit 0
-
   report-failure:
     name: Report build failure
     needs: [build, publish]
@@ -417,7 +348,7 @@ jobs:
       - name: Open or update the flatpak-failure issue
         env:
           GH_TOKEN: ${{ github.token }}
-          UPSTREAM_TAG: ${{ needs.resolve.outputs.upstream_tag }}
+          UPSTREAM_TAG: ${{ needs.context.outputs.upstream_tag }}
         run: |
           set -euo pipefail
           gh label create flatpak-failure --color B60205 \
@@ -435,7 +366,7 @@ jobs:
 
   report-success:
     name: Close stale failure issues
-    needs: [resolve, publish]
+    needs: [context, publish]
     if: ${{ needs.publish.result == 'success' && github.event_name == 'schedule' }}
     runs-on: ubuntu-24.04
     permissions:
@@ -445,7 +376,7 @@ jobs:
       - name: Close flatpak-failure issues for this version
         env:
           GH_TOKEN: ${{ github.token }}
-          UPSTREAM_TAG: ${{ needs.resolve.outputs.upstream_tag }}
+          UPSTREAM_TAG: ${{ needs.context.outputs.upstream_tag }}
         run: |
           set -euo pipefail
           title="Build failure: SmartRSS $UPSTREAM_TAG (Flatpak)"
