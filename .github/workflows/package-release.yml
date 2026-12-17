@@ -38,7 +38,6 @@ on:
         options: [all, appimage, flatpak]
         default: all
 
-permissions: {}
 
 concurrency:
   group: package-release
@@ -128,6 +127,7 @@ jobs:
     if: ${{ needs.resolve.outputs.appimage_should_build == 'true' && (github.event_name == 'schedule' || inputs.target == 'all' || inputs.target == 'appimage') }}
     permissions:
       contents: write
+      issues: write
       attestations: write
       id-token: write
     uses: ./.github/workflows/build-appimage.yml
@@ -144,6 +144,7 @@ jobs:
     if: ${{ !cancelled() && needs.resolve.result == 'success' && needs.resolve.outputs.flatpak_should_build == 'true' && (github.event_name == 'schedule' || inputs.target == 'all' || inputs.target == 'flatpak') }}
     permissions:
       contents: write
+      issues: write
       pages: write
       id-token: write
       attestations: write
