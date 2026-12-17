@@ -25,6 +25,11 @@ on:
         type: boolean
         required: false
         default: true
+    secrets:
+      FLATPAK_GPG_PRIVATE_KEY:
+        required: true
+      FLATPAK_GPG_KEY_ID:
+        required: true
   # Push runs are canaries only: build+smoke, never publish (the publish
   # job gates on schedule/workflow_dispatch inherited from the caller).
   push:
@@ -325,9 +330,9 @@ jobs:
           VERSION: ${{ needs.context.outputs.version }}
         run: |
           set -euo pipefail
-          for attempt in $(seq 1 30); do
-            if curl -fsSL "${PAGES_URL}/build-info.json" 2>/dev/null \
-                | grep -q "\"upstream_tag\": \"$VERSION\""; then
+          for _ in $(seq 1 30); do
+            body="$(curl -fsSL "${PAGES_URL}/build-info.json" 2>/dev/null || true)"
+            if grep -q "\"upstream_tag\": \"$VERSION\"" <<<"$body"; then
               echo "deployed repository serves $VERSION"
               exit 0
             fi
@@ -338,7 +343,7 @@ jobs:
 
   report-failure:
     name: Report build failure
-    needs: [build, publish]
+    needs: [context, build, publish]
     if: ${{ always() && github.event_name == 'schedule' && (needs.build.result == 'failure' || needs.publish.result == 'failure') }}
     runs-on: ubuntu-24.04
     permissions:

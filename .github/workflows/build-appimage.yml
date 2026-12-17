@@ -232,7 +232,7 @@ jobs:
 
   report-failure:
     name: Report build failure
-    needs: [build, smoke-2204, publish]
+    needs: [context, build, smoke-2204, publish]
     if: ${{ always() && github.event_name == 'schedule' && (needs.build.result == 'failure' || needs.smoke-2204.result == 'failure' || needs.publish.result == 'failure') }}
     runs-on: ubuntu-24.04
     permissions:

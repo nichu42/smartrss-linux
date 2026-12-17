@@ -94,14 +94,14 @@ jobs:
           if release_exists "$base"; then
             base_assets="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${base}" \
               --jq '.assets[].name' 2>/dev/null || true)"
-            if printf '%s\n' "$base_assets" | grep -q '\.AppImage$'; then
+            if grep -q '\.AppImage$' <<<"$base_assets"; then
               if [ "$INPUT_FORCE" = "true" ]; then
                 appimage_release_tag="$(next_revision)"
               else
                 appimage_should_build=false
               fi
             fi
-            if printf '%s\n' "$base_assets" | grep -q '\.flatpak$'; then
+            if grep -q '\.flatpak$' <<<"$base_assets"; then
               if [ "$INPUT_FORCE" = "true" ]; then
                 flatpak_release_tag="$(next_revision)"
               else
