@@ -117,7 +117,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             appstream dbus-x11 desktop-file-utils elfutils flatpak \
-            flatpak-builder jq unzip x11-utils xvfb
+            flatpak-builder imagemagick jq unzip x11-utils xvfb
 
       - name: Build Flatpak
         env:

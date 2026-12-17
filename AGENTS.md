@@ -50,10 +50,12 @@ should still be flagged to the author when the upstream PR is sent.
    `assets/images/icon.png` lookup succeed. `AppRun`/wrapper `cd` to the
    app dir and exec the binary in place (its `$ORIGIN/lib` RUNPATH and
    relative asset resolution depend on it).
-4. Icons are committed (`packaging/icons/`, generated from the bundle's
-   1024px icon). Builds **fail closed** if the bundle's icon SHA-256 no
-   longer matches `ICON_SOURCE_SHA256` in `tools/common.sh` — regenerate
-   with `tools/make-icons.sh` and update the hash.
+4. Icons are **generated at build time** from each bundle's own
+   `icon.png` (`tools/generate-icons.sh`, host-side ImageMagick), so they
+   always match the packaged release. The committed set in
+   `packaging/icons/` is only a fallback for build hosts without
+   ImageMagick (refresh it with `tools/make-icons.sh` when the upstream
+   icon changes).
 5. Never publish without that format's gate. AppImage: artifact
    assertions, Xvfb smoke on the build runner **and** Ubuntu 22.04.
    Flatpak: `assert-flatpak`, binary-ldd sanity via smoke, manifest/
@@ -97,7 +99,8 @@ should still be flagged to the author when the upstream PR is sent.
 | `tools/publish-flatpak-repo.sh` | Export/sign OSTree repo + single-file bundle |
 | `tools/resolve-runtime.sh` | Newest Freedesktop runtime branch from Flathub |
 | `tools/render-metadata.sh` | Render desktop entry + metainfo from templates |
-| `tools/make-icons.sh` | Regenerate committed hicolor set from `packaging/icons/icon-1024.png` |
+| `tools/generate-icons.sh` | Generate hicolor set from a bundle icon.png (fallback: committed set) |
+| `tools/make-icons.sh` | Regenerate the committed fallback hicolor set from `packaging/icons/icon-1024.png` |
 | `tools/assert-appimage.mjs` / `assert-flatpak.mjs` | Artifact structure assertions |
 | `tools/smoke-test-*.sh` | Xvfb launch smoke tests (window + icon-load assertions) |
 | `tools/embed-updateinfo.mjs` | Write Gear Lever string into AppImage `.upd_info` section |
@@ -124,7 +127,7 @@ should still be flagged to the author when the upstream PR is sent.
   `publish` (sign, Pages, attach bundle) plus failure/success reporting.
 - `lint.yml`: shellcheck, `node --check`, desktop/metainfo validation,
   workflow YAML parse. `upstream-health.yml`: daily release-missing and
-  icon-drift issue bookkeeping. `keepalive.yml`: monthly empty commit.
+  release-missing issue bookkeeping. `keepalive.yml`: monthly empty commit.
 
 Both publish flows tolerate either pipeline creating the `v<version>`
 release first: the second one uploads missing assets with `--clobber`
@@ -142,7 +145,7 @@ Do not prune releases.
 ## Local checks
 
 AppImage build needs: curl, unzip, node, binutils (`readelf`), `zsync`,
-ImageMagick (only for icon regeneration). Flatpak additionally needs
+ImageMagick (icon generation). Flatpak additionally needs
 `flatpak`, `flatpak-builder` and network for runtime/SDK download.
 
 ```bash
@@ -171,9 +174,10 @@ save a file via a dialog, and update once via Gear Lever (AppImage) or
   `gh workflow run package-release.yml -f force=true`
   (add `-f target=appimage|flatpak` for one format, `-f publish=false`
   for a canary).
-- **Icon drift**: `icon-drift` issue → replace
-  `packaging/icons/icon-1024.png` from the new bundle, update
-  `ICON_SOURCE_SHA256`, run `tools/make-icons.sh`, commit, push.
+- **Icon changed upstream**: nothing needed for builds (icons are
+  generated from the bundle). Optionally refresh the fallback set:
+  copy the new `icon.png` to `packaging/icons/icon-1024.png`, run
+  `tools/make-icons.sh`, commit, push.
 - **Packaging regression**: run the workflow canary
   (`-f publish=false`), check assert output and `smoke-*.log`.
 - **Gear Lever metadata broken**: verify `.upd_info` (runtime section via

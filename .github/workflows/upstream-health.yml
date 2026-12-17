@@ -1,11 +1,9 @@
 # SPDX-License-Identifier: MIT
 #
 # Daily upstream-health bookkeeping. This workflow never fails the run to
-# signal drift — the issues it opens are the signal:
+# signal drift — the issue it opens is the signal:
 # - release-missing: newest upstream tag has no packaged release here
 #   after a 24h grace period.
-# - icon-drift: the upstream bundle's icon.png no longer matches the
-#   committed icon source (builds fail closed until it is regenerated).
 
 name: Upstream health
 
@@ -15,7 +13,6 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'packaging/icons/**'
       - 'tools/common.sh'
       - '.github/workflows/upstream-health.yml'
 
@@ -23,7 +20,7 @@ permissions: {}
 
 jobs:
   health:
-    name: Check upstream release and icon drift
+    name: Check upstream release packaging
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -33,7 +30,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Release-missing and icon-drift checks
+      - name: Release-missing check
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -84,16 +81,3 @@ jobs:
             fi
           fi
 
-          # --- icon-drift ---
-          title="Icon drift: upstream icon changed"
-          tmp="$(mktemp -d)"
-          download_bundle "$upstream_tag" "$tmp/bundle.zip"
-          unzip -q "$tmp/bundle.zip" 'bundle/data/flutter_assets/assets/images/icon.png' -d "$tmp/unpacked"
-          actual="$(sha256sum "$tmp/unpacked/bundle/data/flutter_assets/assets/images/icon.png" | awk '{print $1}')"
-          if [ "$actual" != "$ICON_SOURCE_SHA256" ]; then
-            open_issue icon-drift "$title" \
-              "The icon.png in upstream bundle ${upstream_tag} has sha256 ${actual}, but packaging/icons/ was generated from ${ICON_SOURCE_SHA256}. Packaging builds fail closed until the icon set is regenerated (cp the new icon.png to packaging/icons/icon-1024.png, update ICON_SOURCE_SHA256 in tools/common.sh, run tools/make-icons.sh)." \
-              FBCA04 "Upstream icon changed; regenerate icons"
-          else
-            close_issue icon-drift "$title" "Upstream icon matches the committed source again."
-          fi
