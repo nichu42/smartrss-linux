@@ -1,0 +1,28 @@
+SmartRSS for Linux — unofficial AppImage and Flatpak repackaging
+
+The application binary in these packages is the unmodified prebuilt Linux
+bundle published by Vinson Guo in
+https://github.com/VinsonGuo/SmartRSS-Linux (release bundle.zip).
+
+Copyright (c) Vinson Guo. The upstream release repository does not state a
+license for the binary; it is repackaged here with the author's permission
+(he previously agreed to packaging assistance from this project's
+maintainer). This repository does not claim any rights in the SmartRSS
+binary, its name, or its icon. Bundle-internal third-party notices ship
+with the app in data/flutter_assets/NOTICES.Z.
+
+What this packaging changes (and only this):
+- wraps the bundle in an AppImage (AppRun entry point, .desktop entry,
+  hicolor icons generated from the bundle's own icon.png, AppStream
+  metainfo, Gear Lever update metadata) or a Flatpak (wrapper script,
+  desktop entry, metainfo, icons, sandbox permissions);
+- adds an `assets` symlink (AppDir/assets -> data/flutter_assets/assets,
+  likewise /app/smartrss/assets) so the binary's relative
+  assets/images/icon.png lookup resolves;
+- embeds a Gear Lever (.upd_info) update-source string in the AppImage.
+
+All packaging files, build scripts and workflows in this repository are
+MIT-licensed (see SPDX headers). No SmartRSS source code is present here.
+
+Build provenance: each release records the upstream tag and the SHA-256 of
+the exact bundle.zip that was repackaged in build-info.json.

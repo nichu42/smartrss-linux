@@ -1,0 +1,159 @@
+# AGENTS.md
+
+Instructions for agents working in this repository.
+
+## What this is
+
+Unofficial Linux **AppImage** and **Flatpak** builds of SmartRSS, produced
+by repackaging the prebuilt Flutter bundle that upstream publishes as the
+`bundle.zip` release asset in
+[`VinsonGuo/SmartRSS-Linux`](https://github.com/VinsonGuo/SmartRSS-Linux).
+There is no upstream source in that repository — packaging is the whole
+product here. The binary is repackaged unchanged; upstream previously
+agreed to packaging help from the maintainer, and public redistribution
+should still be flagged to the author when the upstream PR is sent.
+
+- Repository: `nichu42/smartrss-linux` (public). Default branch: `main`.
+- AppImage: single-file artifact with Gear Lever `.zsync` updates.
+- Flatpak: signed OSTree repository on GitHub Pages plus a single-file
+  `.flatpak` bundle attached to each release. Flathub is out of scope.
+
+## Invariants
+
+1. **The app-id is `com.vinsonguo.flutter_rss_reader` and must never
+   change.** It is the `GtkApplication` application-id baked into the
+   upstream binary. Desktop entry filename, `Icon=`, `StartupWMClass=`,
+   Flatpak id, metainfo id and hicolor icon names all derive from it; that
+   chain is what makes the Wayland window icon/dock grouping work. (This
+   deliberately differs from the Wire project's `io.github.nichu42.*`
+   pattern: GTK's app-id is immutable without patching the binary.)
+2. Build only from upstream **release assets** (`bundle.zip` of a tag),
+   pinned by SHA-256 into `build-info.json` and the Flatpak manifest.
+   Never build from a loose checkout.
+3. The bundle is installed **verbatim** (`smartrss`, `lib/`, `data/`). The
+   only additions are packaging metadata and the `assets` symlink
+   (`AppDir/assets`, `/app/smartrss/assets` →
+   `data/flutter_assets/assets`), which makes the binary's relative
+   `assets/images/icon.png` lookup succeed. `AppRun`/wrapper `cd` to the
+   app dir and exec the binary in place (its `$ORIGIN/lib` RUNPATH and
+   relative asset resolution depend on it).
+4. Icons are committed (`packaging/icons/`, generated from the bundle's
+   1024px icon). Builds **fail closed** if the bundle's icon SHA-256 no
+   longer matches `ICON_SOURCE_SHA256` in `tools/common.sh` — regenerate
+   with `tools/make-icons.sh` and update the hash.
+5. Never publish without that format's gate. AppImage: artifact
+   assertions, Xvfb smoke on the build runner **and** Ubuntu 22.04.
+   Flatpak: `assert-flatpak`, binary-ldd sanity via smoke, manifest/
+   metainfo validation. Releases start as drafts (AppImage) and are only
+   published after download-back verification; the Flatpak repo deploy
+   happens only after its smoke test.
+6. Build jobs are read-only (`contents: read`, `persist-credentials:
+   false`, no write token). Only `publish` jobs get write permissions;
+   only the Flatpak publish job may receive `FLATPAK_GPG_PRIVATE_KEY`.
+7. Pin every third-party action to a full commit SHA. Use explicit runner
+   labels (`ubuntu-24.04`, smoke `ubuntu-22.04`), never `ubuntu-latest`
+   for artifact builds. Tools fetched at build time (appimagetool) are
+   pinned by URL **and** SHA-256.
+8. Gear Lever compatibility: the embedded `.upd_info` string is
+   `gh-releases-zsync|nichu42|smartrss-linux|latest|SmartRSS-*x86_64.AppImage.zsync`
+   and every release ships the matching `.zsync` asset. `tools/embed-updateinfo.mjs`
+   writes it into the AppImage runtime section in place — run it **before**
+   `zsyncmake`, never rebuild the AppImage afterwards.
+9. Do not add an `.appdata.xml` copy/symlink next to the metainfo:
+   appimagetool then runs strict AppStream validation in a context where
+   warnings abort the build. `.metainfo.xml` is the standard name.
+10. Smoke tests force X11 (`env -u WAYLAND_DISPLAY`) because they run
+    headless under Xvfb and assert via `xwininfo`. That is test-only:
+    shipped packages use native Wayland (Flatpak: `--socket=wayland` with
+    `--socket=fallback-x11`). Do not "fix" the smoke tests by removing
+    Wayland from the packages.
+11. No personal data in releases or `build-info.json`. App logs can
+    contain feed/account URLs — never commit them.
+12. Keep the GitHub Pages URL, the `smartrss-linux` remote name and the
+    Flatpak signing key stable; changing them breaks installed remotes.
+
+## Layout
+
+| Path | Purpose |
+|---|---|
+| `packaging/` | AppRun, desktop/metainfo templates, Flatpak wrapper, committed icons, NOTICE copy |
+| `flatpak/*.yml.in` | Flatpak manifest template (rendered at build time) |
+| `tools/common.sh` | App-id, upstream/packaging repos, pinned tool hashes, upstream helpers |
+| `tools/build-appimage.sh` | Download bundle → AppDir → appimagetool → embed upd_info → zsync + build-info |
+| `tools/build-flatpak.sh` | Resolve runtime, render manifest, flatpak-builder, assert |
+| `tools/publish-flatpak-repo.sh` | Export/sign OSTree repo + single-file bundle |
+| `tools/resolve-runtime.sh` | Newest Freedesktop runtime branch from Flathub |
+| `tools/render-metadata.sh` | Render desktop entry + metainfo from templates |
+| `tools/make-icons.sh` | Regenerate committed hicolor set from `packaging/icons/icon-1024.png` |
+| `tools/assert-appimage.mjs` / `assert-flatpak.mjs` | Artifact structure assertions |
+| `tools/smoke-test-*.sh` | Xvfb launch smoke tests (window + icon-load assertions) |
+| `tools/embed-updateinfo.mjs` | Write Gear Lever string into AppImage `.upd_info` section |
+| `tools/flatpak-keygen.sh` | One-time Flatpak repo signing key generation |
+| `install.sh` | AppImage install/update helper (non-Gear-Lever path) |
+| `docs/flatpak.md` | Flatpak build/sign/publish operations |
+
+## CI
+
+- `build-appimage.yml`: schedule every 6h (offset `:23`) + dispatch
+  (`tag`, `force`, `publish`). Jobs: `resolve` → `build` → `smoke-2204` →
+  `publish`, plus `report-failure`/`report-success` issue bookkeeping.
+- `flatpak.yml`: schedule every 6h (offset `:37`) + dispatch
+  (`tag`, `force`, `publish`). Jobs: `resolve` → `build` (offline source
+  build + unsigned test bundle + smoke) → `publish` (sign, Pages,
+  attach bundle to the GitHub release) plus advisory
+  `dependency-check` (never gates) and failure/success reporting.
+- `lint.yml`: shellcheck, `node --check`, desktop/metainfo validation,
+  workflow YAML parse. `upstream-health.yml`: daily release-missing and
+  icon-drift issue bookkeeping. `keepalive.yml`: monthly empty commit.
+
+Both publish flows tolerate either workflow creating the `v<version>`
+release first: the second one uploads missing assets with `--clobber`
+instead of failing. Tags: `v<version>` first build, `v<version>-rN` for
+forced rebuilds.
+
+## Releases
+
+Assets per version: `SmartRSS-<v>-x86_64.AppImage` (+ `.zsync`),
+`SmartRSS-<v>-x86_64.flatpak` (+ `.sha256`), `smartrss.png`,
+`com.vinsonguo.flutter_rss_reader.metainfo.xml`, `SHA256SUMS`,
+`build-info.json` (merged AppImage+Flatpak fields after both publish).
+Do not prune releases.
+
+## Local checks
+
+AppImage build needs: curl, unzip, node, binutils (`readelf`), `zsync`,
+ImageMagick (only for icon regeneration). Flatpak additionally needs
+`flatpak`, `flatpak-builder` and network for runtime/SDK download.
+
+```bash
+tools/build-appimage.sh 1.2.44
+node tools/assert-appimage.mjs dist/SmartRSS-1.2.44-x86_64.AppImage \
+  "$(jq -r .upd_info dist/build-info.json)"
+xvfb-run -a tools/smoke-test-appimage.sh dist/SmartRSS-1.2.44-x86_64.AppImage
+
+tools/build-flatpak.sh 1.2.44
+tools/publish-flatpak-repo.sh build/flatpak-work/build /tmp/repo 1.2.44 - "" dist
+xvfb-run -a tools/smoke-test-flatpak.sh dist/SmartRSS-1.2.44-x86_64.flatpak
+```
+
+Manual acceptance after a build: launch from the application menu on a
+Wayland session (correct dock icon + pinning, no generic icon), confirm
+the tray icon/menu, sync a feed, play one podcast/article audio item,
+save a file via a dialog, and update once via Gear Lever (AppImage) or
+`flatpak update`. AppImage profile:
+`~/.local/share/com.vinsonguo.flutter_rss_reader/`; Flatpak:
+`~/.var/app/com.vinsonguo.flutter_rss_reader/data/com.vinsonguo.flutter_rss_reader/`.
+
+## Common tasks
+
+- **New upstream release**: nothing (schedules). Wrong build →
+  `gh workflow run build-appimage.yml -f force=true` (and flatpak.yml).
+- **Icon drift**: `icon-drift` issue → replace
+  `packaging/icons/icon-1024.png` from the new bundle, update
+  `ICON_SOURCE_SHA256`, run `tools/make-icons.sh`, commit, push.
+- **Packaging regression**: run the workflow canary
+  (`-f publish=false`), check assert output and `smoke-*.log`.
+- **Gear Lever metadata broken**: verify `.upd_info` (runtime section via
+  `--appimage-updateinfo`), `.zsync` presence and asset glob.
+- **Flatpak signing**: `tools/flatpak-keygen.sh` once, add secrets, enable
+  Pages (GitHub Actions source). Never give the key to build jobs.

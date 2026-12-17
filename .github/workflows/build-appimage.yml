@@ -1,0 +1,292 @@
+# SPDX-License-Identifier: MIT
+#
+# Build and publish the SmartRSS AppImage from the newest upstream release
+# bundle. See AGENTS.md for the invariants this workflow upholds (read-only
+# build job, draft-then-verify publish, pinned actions/runners).
+
+name: Build Linux AppImage
+
+on:
+  schedule:
+    - cron: '23 1,7,13,19 * * *'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Upstream tag to package (empty = latest upstream release)'
+        type: string
+        default: ''
+      force:
+        description: 'Rebuild even if this version was already published (new -rN revision)'
+        type: boolean
+        default: false
+      publish:
+        description: 'Publish the release (false = canary, build+smoke only)'
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: build-appimage
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    name: Resolve upstream version
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      should_build: ${{ steps.resolve.outputs.should_build }}
+      upstream_tag: ${{ steps.resolve.outputs.upstream_tag }}
+      version: ${{ steps.resolve.outputs.version }}
+      release_tag: ${{ steps.resolve.outputs.release_tag }}
+    steps:
+      - name: Decide what to build
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_TAG" ]; then
+            upstream_tag="$INPUT_TAG"
+          else
+            upstream_tag="$(gh api repos/VinsonGuo/SmartRSS-Linux/releases/latest --jq .tag_name)"
+          fi
+          version="$upstream_tag"
+          base="v$version"
+          release_tag="$base"
+          should_build=true
+
+          release_exists() {
+            gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$1" >/dev/null 2>&1
+          }
+          release_has_appimage() {
+            gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$1" \
+              --jq '.assets[].name' 2>/dev/null | grep -q '\.AppImage$'
+          }
+
+          if release_exists "$base"; then
+            if release_has_appimage "$base"; then
+              if [ "$INPUT_FORCE" = "true" ]; then
+                n=1
+                while release_exists "${base}-r${n}"; do n=$((n + 1)); done
+                release_tag="${base}-r${n}"
+              else
+                should_build=false
+              fi
+            fi
+            # Release exists without an AppImage (created by flatpak.yml
+            # first): build into the same tag.
+          fi
+
+          {
+            echo "upstream_tag=$upstream_tag"
+            echo "version=$version"
+            echo "release_tag=$release_tag"
+            echo "should_build=$should_build"
+          } >> "$GITHUB_OUTPUT"
+          echo "upstream=$upstream_tag release=$release_tag should_build=$should_build"
+
+  build:
+    name: Build AppImage
+    needs: resolve
+    if: needs.resolve.outputs.should_build == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            binutils desktop-file-validate appstreamcli imagemagick jq \
+            squashfs-tools unzip x11-utils xvfb zsync
+
+      - name: Build AppImage
+        env:
+          UPSTREAM_TAG: ${{ needs.resolve.outputs.upstream_tag }}
+        run: tools/build-appimage.sh "$UPSTREAM_TAG"
+
+      - name: Assert artifact
+        run: |
+          set -euo pipefail
+          appimage="$(ls dist/SmartRSS-*-x86_64.AppImage)"
+          upd_info="$(jq -r .upd_info dist/build-info.json)"
+          node tools/assert-appimage.mjs "$appimage" "$upd_info"
+          appstreamcli validate --no-net dist/com.vinsonguo.flutter_rss_reader.metainfo.xml
+
+      - name: Smoke test on the build runner
+        run: |
+          set -euo pipefail
+          appimage="$(ls dist/SmartRSS-*-x86_64.AppImage)"
+          xvfb-run -a tools/smoke-test-appimage.sh "$appimage"
+
+      - name: Pack artifact
+        run: tar -cf appimage-dist.tar dist
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: appimage-dist
+          path: appimage-dist.tar
+          if-no-files-found: error
+
+  smoke-2204:
+    name: Smoke test (Ubuntu 22.04)
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: appimage-dist
+
+      - name: Install smoke-test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb x11-utils
+
+      - name: Smoke test extracted AppImage
+        run: |
+          set -euo pipefail
+          tar -xf appimage-dist.tar
+          appimage="$(ls dist/SmartRSS-*-x86_64.AppImage)"
+          xvfb-run -a tools/smoke-test-appimage.sh "$appimage"
+
+  publish:
+    name: Publish release
+    needs: [resolve, smoke-2204]
+    if: ${{ needs.smoke-2204.result == 'success' && (github.event_name == 'schedule' || inputs.publish) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: appimage-dist
+
+      - name: Unpack and create/reuse the draft release
+        id: rel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.resolve.outputs.release_tag }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          tar -xf appimage-dist.tar
+          bundle_sha="$(jq -r .upstream_bundle_sha256 dist/build-info.json)"
+          {
+            echo "## SmartRSS $VERSION (unofficial Linux AppImage)"
+            echo
+            echo "Repackaged unchanged from the upstream [SmartRSS-Linux](https://github.com/VinsonGuo/SmartRSS-Linux) release \`$VERSION\` — \`bundle.zip\` SHA-256 \`$bundle_sha\` (see \`build-info.json\`)."
+            echo
+            echo "Install with Gear Lever for automatic delta updates, or run the AppImage directly. Verify with \`sha256sum -c SHA256SUMS\` and \`gh attestation verify\`."
+          } > release-notes.md
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            gh release create "$RELEASE_TAG" --draft \
+              --title "SmartRSS $VERSION" --notes-file release-notes.md \
+              --target "$GITHUB_SHA"
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.resolve.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          gh release upload "$RELEASE_TAG" \
+            dist/SmartRSS-*-x86_64.AppImage \
+            dist/SmartRSS-*-x86_64.AppImage.zsync \
+            dist/smartrss.png \
+            dist/com.vinsonguo.flutter_rss_reader.metainfo.xml \
+            dist/SHA256SUMS \
+            --clobber
+
+      - name: Attest provenance
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-path: dist/SmartRSS-*-x86_64.AppImage
+
+      - name: Verify uploaded assets, then publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.resolve.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p verify
+          gh release download "$RELEASE_TAG" --dir verify \
+            --pattern 'SmartRSS-*-x86_64.AppImage' \
+            --pattern 'SmartRSS-*-x86_64.AppImage.zsync' \
+            --pattern 'SHA256SUMS'
+          (cd verify && sha256sum -c SHA256SUMS)
+          # Refresh notes (covers a release first created by flatpak.yml)
+          # and un-draft if needed.
+          gh release edit "$RELEASE_TAG" --notes-file release-notes.md \
+            --title "SmartRSS ${RELEASE_TAG#v}"
+          gh release edit "$RELEASE_TAG" --draft=false
+
+  report-failure:
+    name: Report build failure
+    needs: [build, smoke-2204, publish]
+    if: ${{ always() && github.event_name == 'schedule' && (needs.build.result == 'failure' || needs.smoke-2204.result == 'failure' || needs.publish.result == 'failure') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Open or update the build-failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_TAG: ${{ needs.resolve.outputs.upstream_tag }}
+        run: |
+          set -euo pipefail
+          gh label create build-failure --color B60205 \
+            --description 'Scheduled AppImage build failed' --force >/dev/null 2>&1 || true
+          title="Build failure: SmartRSS $UPSTREAM_TAG (AppImage)"
+          existing="$(gh issue list --label build-failure --state open \
+            --json number,title --jq "[.[] | select(.title == \"$title\")] | first | .number // empty")"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" \
+              --body "Failed again: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          else
+            gh issue create --title "$title" --label build-failure \
+              --body "Scheduled AppImage build for upstream $UPSTREAM_TAG failed. Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          fi
+
+  report-success:
+    name: Close stale failure issues
+    needs: [resolve, publish]
+    if: ${{ needs.publish.result == 'success' && github.event_name == 'schedule' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Close build-failure issues for this version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_TAG: ${{ needs.resolve.outputs.upstream_tag }}
+        run: |
+          set -euo pipefail
+          title="Build failure: SmartRSS $UPSTREAM_TAG (AppImage)"
+          for n in $(gh issue list --label build-failure --state open \
+              --json number,title \
+              --jq "[.[] | select(.title == \"$title\")][].number"); do
+            gh issue close "$n" --comment "Fixed by ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          done

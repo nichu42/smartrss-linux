@@ -1,0 +1,99 @@
+# SPDX-License-Identifier: MIT
+#
+# Daily upstream-health bookkeeping. This workflow never fails the run to
+# signal drift — the issues it opens are the signal:
+# - release-missing: newest upstream tag has no packaged release here
+#   after a 24h grace period.
+# - icon-drift: the upstream bundle's icon.png no longer matches the
+#   committed icon source (builds fail closed until it is regenerated).
+
+name: Upstream health
+
+on:
+  schedule:
+    - cron: '19 4 * * *'
+  workflow_dispatch:
+  push:
+    paths:
+      - 'packaging/icons/**'
+      - 'tools/common.sh'
+      - '.github/workflows/upstream-health.yml'
+
+permissions: {}
+
+jobs:
+  health:
+    name: Check upstream release and icon drift
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Release-missing and icon-drift checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # shellcheck source=tools/common.sh
+          source tools/common.sh
+
+          upstream_json="$(curl -fsSL -H 'Accept: application/vnd.github+json' \
+            "https://api.github.com/repos/${UPSTREAM_REPO}/releases/latest")"
+          upstream_tag="$(printf '%s' "$upstream_json" | sed -n 's/.*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)"
+          upstream_published="$(printf '%s' "$upstream_json" | sed -n 's/.*"published_at":[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)"
+          echo "upstream latest: $upstream_tag (published $upstream_published)"
+
+          open_issue() {
+            local label="$1" title="$2" body="$3" color="$4" desc="$5"
+            gh label create "$label" --color "$color" --description "$desc" --force >/dev/null 2>&1 || true
+            local existing
+            existing="$(gh issue list --label "$label" --state open \
+              --json number,title --jq "[.[] | select(.title == \"$title\")] | first | .number // empty")"
+            if [ -n "$existing" ]; then
+              gh issue comment "$existing" --body "$body"
+            else
+              gh issue create --title "$title" --label "$label" --body "$body"
+            fi
+          }
+          close_issue() {
+            local label="$1" title="$2" comment="$3"
+            for n in $(gh issue list --label "$label" --state open \
+                --json number,title \
+                --jq "[.[] | select(.title == \"$title\")][].number"); do
+              gh issue close "$n" --comment "$comment"
+            done
+          }
+
+          # --- release-missing (24h grace) ---
+          title="Release missing: SmartRSS $upstream_tag not packaged yet"
+          if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/v${upstream_tag}" >/dev/null 2>&1; then
+            close_issue release-missing "$title" "Packaged release v${upstream_tag} exists."
+          else
+            published_epoch="$(date -d "$upstream_published" +%s)"
+            age_hours=$(( ( $(date +%s) - published_epoch ) / 3600 ))
+            if [ "$age_hours" -ge 24 ]; then
+              open_issue release-missing "$title" \
+                "Upstream SmartRSS ${upstream_tag} was published ${age_hours}h ago but there is no v${upstream_tag} release in this repository. Check that the build-appimage/flatpak schedules are enabled; force a rebuild if needed." \
+                B60205 "Upstream release not packaged"
+            else
+              echo "grace period: release is ${age_hours}h old"
+            fi
+          fi
+
+          # --- icon-drift ---
+          title="Icon drift: upstream icon changed"
+          tmp="$(mktemp -d)"
+          download_bundle "$upstream_tag" "$tmp/bundle.zip"
+          unzip -q "$tmp/bundle.zip" 'bundle/data/flutter_assets/assets/images/icon.png' -d "$tmp/unpacked"
+          actual="$(sha256sum "$tmp/unpacked/bundle/data/flutter_assets/assets/images/icon.png" | awk '{print $1}')"
+          if [ "$actual" != "$ICON_SOURCE_SHA256" ]; then
+            open_issue icon-drift "$title" \
+              "The icon.png in upstream bundle ${upstream_tag} has sha256 ${actual}, but packaging/icons/ was generated from ${ICON_SOURCE_SHA256}. Packaging builds fail closed until the icon set is regenerated (cp the new icon.png to packaging/icons/icon-1024.png, update ICON_SOURCE_SHA256 in tools/common.sh, run tools/make-icons.sh)." \
+              FBCA04 "Upstream icon changed; regenerate icons"
+          else
+            close_issue icon-drift "$title" "Upstream icon matches the committed source again."
+          fi
