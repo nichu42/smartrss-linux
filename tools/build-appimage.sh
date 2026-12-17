@@ -156,9 +156,10 @@ ARCH=x86_64 "$TOOL" --appimage-extract-and-run "$APPDIR" "$OUT_DIR/$ARTIFACT"
 # Embed the Gear Lever update string into the runtime's .upd_info section.
 node "$ROOT/tools/embed-updateinfo.mjs" "$OUT_DIR/$ARTIFACT" "$UPD_INFO"
 
-# Delta updates for Gear Lever.
-ZSYNC_URL="https://github.com/${PACKAGING_REPO}/releases/download/v${VERSION}/${ARTIFACT}"
-zsyncmake -u "$ZSYNC_URL" -o "$OUT_DIR/${ARTIFACT}.zsync" "$OUT_DIR/$ARTIFACT"
+# Delta updates for Gear Lever. Relative URL (just the filename), matching
+# the proven Wire setup: Gear Lever resolves it against the release asset
+# URL it downloaded the .zsync from.
+zsyncmake -u "$ARTIFACT" -o "$OUT_DIR/${ARTIFACT}.zsync" "$OUT_DIR/$ARTIFACT"
 
 # Release-side assets.
 cp -a "$ROOT/packaging/icons/hicolor/512x512/apps/${APP_ID}.png" "$OUT_DIR/smartrss.png"
