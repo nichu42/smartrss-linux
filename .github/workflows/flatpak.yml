@@ -175,6 +175,7 @@ jobs:
       # (env context is not available in job-level env expressions)
       FLATPAK_REPO_URL: https://nichu42.github.io/smartrss-linux/flatpak/repo/
       FLATPAK_RUNTIME_REPO: https://dl.flathub.org/repo/flathub.flatpakrepo
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
