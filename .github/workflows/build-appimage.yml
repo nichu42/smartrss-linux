@@ -157,11 +157,13 @@ jobs:
           name: appimage-dist
 
       - name: Install smoke-test tools
-        # Deliberately minimal: the AppImage bundles its library closure,
-        # so this proves it runs without a system GTK stack installed.
+        # No system GTK stack: the AppImage bundles its library closure.
+        # Mesa GL is installed because the EGL vendor driver (libEGL_mesa)
+        # is host-provided on any real desktop (see README requirements).
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends x11-utils xvfb
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 libgles2 libgl1 x11-utils xvfb
 
       - name: Smoke test extracted AppImage
         run: |
