@@ -57,29 +57,32 @@ unzip -q "$WORK_DIR/bundle.zip" -d "$WORK_DIR/unpacked"
 cp -a "$WORK_DIR/unpacked/bundle/." "$APPDIR/"
 chmod +x "$APPDIR/smartrss"
 
-# The tray plugin hard-links libayatana-appindicator3 and libdbusmenu-glib,
-# which minimal desktops/CI images may lack (the Freedesktop runtime lacks
-# them too — see the Flatpak manifest). Bundle them into lib/ when the
-# build host has them (CI installs them); the binary's $ORIGIN/lib RUNPATH
-# picks them up first. The rest of the GTK stack stays host-provided.
-for lib in libayatana-appindicator3.so.1 libdbusmenu-glib.so.4; do
-  src=""
-  if command -v ldconfig >/dev/null 2>&1; then
-    # No early awk exit: under pipefail ldconfig would die of SIGPIPE.
-    cache="$(ldconfig -p 2>/dev/null || true)"
-    src="$(printf '%s\n' "$cache" | awk -v l="$lib" '$1 == l && !found {print $NF; found=1}')"
-  fi
-  if [ -z "$src" ]; then
-    for cand in "/usr/lib/x86_64-linux-gnu/$lib" "/usr/lib/$lib" "/usr/lib64/$lib"; do
-      if [ -e "$cand" ]; then src="$cand"; break; fi
-    done
-  fi
-  if [ -n "$src" ] && [ -e "$src" ]; then
-    cp -L "$src" "$APPDIR/lib/$lib"
-    echo "build-appimage: bundled $lib from $src"
-  else
-    echo "build-appimage: WARNING: $lib not found on build host; AppImage will need it from the system" >&2
-  fi
+# Bundle the runtime library closure from the build host into lib/
+# (everything ldd resolves for the binary and its plugins, except the
+# glibc core set). CI builds on ubuntu-22.04, so bundled libraries stay
+# compatible with the documented glibc >= 2.34 floor. Libraries already
+# shipped in the upstream bundle take precedence and are never replaced.
+# dlopen'ed GObject modules (pango/gdk-pixbuf loaders, IM modules) are not
+# part of the ldd closure and remain host-provided.
+BLACKLIST=" ld-linux-x86-64.so.2 libc.so.6 libm.so.6 libdl.so.2 libpthread.so.0 libstdc++.so.6 libgcc_s.so.1 "
+DEP_PATHS="$(mktemp)"
+trap 'rm -f "$DEP_PATHS"' EXIT
+while IFS= read -r elf; do
+  LD_LIBRARY_PATH="$APPDIR/lib" ldd "$elf" 2>/dev/null \
+    | awk '/=> \// {print $3}' >> "$DEP_PATHS" || true
+done < <(find "$APPDIR/lib" "$APPDIR/smartrss" -type f 2>/dev/null | sort -u)
+BUNDLED_COUNT=0
+while IFS= read -r path; do
+  [ -n "$path" ] && [ -e "$path" ] || continue
+  base="$(basename "$path")"
+  case "$BLACKLIST" in *" $base "*) continue ;; esac
+  [ -e "$APPDIR/lib/$base" ] && continue
+  cp -L "$path" "$APPDIR/lib/$base"
+  BUNDLED_COUNT=$((BUNDLED_COUNT + 1))
+done < <(sort -u "$DEP_PATHS")
+echo "build-appimage: bundled $BUNDLED_COUNT host libraries into lib/"
+for lib in libayatana-appindicator3.so.1 libdbusmenu-glib.so.4 libpulse.so.0; do
+  [ -e "$APPDIR/lib/$lib" ] || echo "build-appimage: WARNING: $lib was not bundled (missing on build host?)" >&2
 done
 
 # Fail closed if upstream changed its icon without regenerating ours.

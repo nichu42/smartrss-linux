@@ -66,11 +66,11 @@ gh attestation verify SmartRSS-*.AppImage --repo nichu42/smartrss-linux
 
 ## Requirements and desktop notes
 
-- **System:** x86_64 Linux, glibc ≥ 2.34 (Ubuntu 22.04+). The AppImage
-  additionally needs system GTK 3 (`libgtk-3-0` on Debian/Ubuntu); the
-  tray libraries (`libayatana-appindicator3`, `libdbusmenu-glib`) are
-  bundled in both formats. The Flatpak needs Flatpak 1.12+ and the
-  Flathub remote (for the Freedesktop runtime).
+- **System:** x86_64 Linux, glibc ≥ 2.34 (Ubuntu 22.04+). Both formats
+  bundle their library closure (the AppImage builds its bundled GTK/audio/
+  tray stack on Ubuntu 22.04, so it runs on any newer-glibc desktop); only
+  fontconfig/GObject loader modules come from the host. The Flatpak needs
+  Flatpak 1.12+ and the Flathub remote (for the Freedesktop runtime).
 - **Wayland icon/dock grouping:** the upstream binary has the GTK
   application-id `com.vinsonguo.flutter_rss_reader` baked in, and Wayland
   compositors match that id against the desktop-entry filename and

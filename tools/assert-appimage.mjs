@@ -76,6 +76,14 @@ check(
   fs.existsSync(path.join(root, 'lib/libdbusmenu-glib.so.4')),
   'libdbusmenu-glib bundled (tray plugin hard-links it)',
 );
+check(
+  fs.existsSync(path.join(root, 'lib/libpulse.so.0')),
+  'libpulse bundled (audio stack is not on minimal desktops)',
+);
+check(
+  fs.existsSync(path.join(root, 'lib/libgtk-3.so.0')),
+  'GTK3 bundled from the build-host ldd closure',
+);
 
 // assets symlink bridges the binary's relative icon lookup.
 const assetsTarget = path.join(root, 'data/flutter_assets/assets/images/icon.png');

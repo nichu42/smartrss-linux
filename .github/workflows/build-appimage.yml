@@ -94,7 +94,9 @@ jobs:
     name: Build AppImage
     needs: resolve
     if: needs.resolve.outputs.should_build == 'true'
-    runs-on: ubuntu-24.04
+    # Build on the oldest supported Ubuntu so the bundled ldd closure
+    # stays compatible with the glibc >= 2.34 floor (see build script).
+    runs-on: ubuntu-22.04
     permissions:
       contents: read
     steps:
@@ -108,7 +110,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             binutils desktop-file-utils appstream imagemagick jq \
             libayatana-appindicator3-1 libdbusmenu-glib4 libgtk-3-0 \
-            libjson-glib-1.0-0 squashfs-tools unzip x11-utils xvfb zsync
+            libjson-glib-1.0-0 libpulse0 squashfs-tools unzip x11-utils xvfb zsync
 
       - name: Build AppImage
         env:
@@ -154,10 +156,11 @@ jobs:
           name: appimage-dist
 
       - name: Install smoke-test tools
+        # Deliberately minimal: the AppImage bundles its library closure,
+        # so this proves it runs without a system GTK stack installed.
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libgtk-3-0 libjson-glib-1.0-0 x11-utils xvfb
+          sudo apt-get install -y --no-install-recommends x11-utils xvfb
 
       - name: Smoke test extracted AppImage
         run: |

@@ -11,4 +11,8 @@ set -eu
 
 HERE="$(dirname "$(readlink -f "$0")")"
 cd "$HERE"
+# Bundled libraries in lib/ (build-host closure staged by
+# tools/build-appimage.sh) must win for transitive dependencies too.
+LD_LIBRARY_PATH="$HERE/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export LD_LIBRARY_PATH
 exec "$HERE/smartrss" "$@"
