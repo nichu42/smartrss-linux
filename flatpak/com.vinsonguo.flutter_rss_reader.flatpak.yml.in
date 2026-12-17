@@ -88,6 +88,9 @@ modules:
     config-opts:
       - -DENABLE_TESTS=OFF
       - -DENABLE_IDO=OFF
+      # Pin lib/ (CI CMake otherwise picks lib64/, whose pkgconfig dir the
+      # next module does not search).
+      - -DCMAKE_INSTALL_LIBDIR=lib
     sources:
       - type: archive
         url: https://github.com/AyatanaIndicators/libayatana-indicator/archive/refs/tags/0.9.5.tar.gz
@@ -100,6 +103,7 @@ modules:
       - -DENABLE_BINDINGS_VALA=OFF
       - -DENABLE_BINDINGS_MONO=OFF
       - -DENABLE_TESTS=OFF
+      - -DCMAKE_INSTALL_LIBDIR=lib
     sources:
       - type: archive
         url: https://github.com/AyatanaIndicators/libayatana-appindicator/archive/refs/tags/0.5.93.tar.gz

@@ -39,7 +39,9 @@ fi
 rm -f "$LOG"
 # Force the X11 backend: on a Wayland desktop session GTK would otherwise
 # open the window on the host compositor, invisible to xwininfo here.
-env -u WAYLAND_DISPLAY "$APP_DIR/AppRun" >"$LOG" 2>&1 &
+# LIBGL_ALWAYS_SOFTWARE: headless CI runners have no GPU; llvmpipe is enough
+# for Flutter's Impeller OpenGLES backend to bring the window up.
+env -u WAYLAND_DISPLAY LIBGL_ALWAYS_SOFTWARE=1 "$APP_DIR/AppRun" >"$LOG" 2>&1 &
 pid=$!
 
 ok=0

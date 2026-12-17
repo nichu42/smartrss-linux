@@ -73,7 +73,9 @@ while IFS= read -r elf; do
 done < <(find "$APPDIR/lib" "$APPDIR/smartrss" -type f 2>/dev/null | sort -u)
 BUNDLED_COUNT=0
 while IFS= read -r path; do
-  [ -n "$path" ] && [ -e "$path" ] || continue
+  if [ -z "$path" ] || [ ! -e "$path" ]; then
+    continue
+  fi
   base="$(basename "$path")"
   case "$BLACKLIST" in *" $base "*) continue ;; esac
   [ -e "$APPDIR/lib/$base" ] && continue
@@ -84,6 +86,21 @@ echo "build-appimage: bundled $BUNDLED_COUNT host libraries into lib/"
 for lib in libayatana-appindicator3.so.1 libdbusmenu-glib.so.4 libpulse.so.0; do
   [ -e "$APPDIR/lib/$lib" ] || echo "build-appimage: WARNING: $lib was not bundled (missing on build host?)" >&2
 done
+
+# dlopen'ed at runtime by the Flutter engine (not in any DT_NEEDED closure):
+# EGL/GLES/GL dispatch libraries. Their DRI driver modules remain
+# host-provided, as with most GL-bundling AppImages.
+EXTRA_COUNT=0
+ldcache="$(ldconfig -p 2>/dev/null || true)"
+for lib in libEGL.so.1 libGLESv2.so.2 libGL.so.1 libGLX.so.0 libGLdispatch.so.0; do
+  src="$(printf '%s\n' "$ldcache" | awk -v l="$lib" '$1 == l && !found {print $NF; found=1}')"
+  if [ -n "$src" ] && [ -e "$src" ] && [ ! -e "$APPDIR/lib/$lib" ]; then
+    cp -L "$src" "$APPDIR/lib/$lib"
+    EXTRA_COUNT=$((EXTRA_COUNT + 1))
+  fi
+done
+echo "build-appimage: bundled $EXTRA_COUNT dlopen'ed GL libraries into lib/"
+[ -e "$APPDIR/lib/libEGL.so.1" ] || echo "build-appimage: WARNING: libEGL.so.1 not bundled (install libegl1 on the build host)" >&2
 
 # Fail closed if upstream changed its icon without regenerating ours.
 check_icon_source "$APPDIR"

@@ -84,6 +84,10 @@ check(
   fs.existsSync(path.join(root, 'lib/libgtk-3.so.0')),
   'GTK3 bundled from the build-host ldd closure',
 );
+check(
+  fs.existsSync(path.join(root, 'lib/libEGL.so.1')),
+  'libEGL bundled (Flutter dlopens it at runtime)',
+);
 
 // assets symlink bridges the binary's relative icon lookup.
 const assetsTarget = path.join(root, 'data/flutter_assets/assets/images/icon.png');

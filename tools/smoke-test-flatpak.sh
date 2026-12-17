@@ -22,7 +22,8 @@ flatpak install --user -y --noninteractive "$BUNDLE"
 rm -f "$LOG"
 # Force the X11 fallback socket: with WAYLAND_DISPLAY set (developer
 # machines), the app would open on the host compositor instead of Xvfb.
-env -u WAYLAND_DISPLAY flatpak run "$APP_ID" >"$LOG" 2>&1 &
+# LIBGL_ALWAYS_SOFTWARE: headless CI runners have no GPU (see AppImage smoke).
+env -u WAYLAND_DISPLAY LIBGL_ALWAYS_SOFTWARE=1 flatpak run "$APP_ID" >"$LOG" 2>&1 &
 pid=$!
 
 cleanup() {
