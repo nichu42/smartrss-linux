@@ -15,8 +15,10 @@ UPSTREAM_REPO="${UPSTREAM_REPO:-VinsonGuo/SmartRSS-Linux}"
 PACKAGING_REPO="${SMARTRSS_REPO:-nichu42/smartrss-linux}"
 DESKTOP_FILE="${APP_ID}.desktop"
 METAINFO_FILE="${APP_ID}.metainfo.xml"
-BUGTRACKER_URL="${BUGTRACKER_URL:-https://github.com/nichu42/smartrss-linux/issues}"
-FLATPAK_REPO_URL="${FLATPAK_REPO_URL:-https://nichu42.github.io/smartrss-linux/flatpak/repo}"
+# Derived from PACKAGING_REPO so the same scripts work in this fork and in
+# an upstream submission (SMARTRSS_REPO=VinsonGuo/SmartRSS-Linux there).
+BUGTRACKER_URL="${BUGTRACKER_URL:-https://github.com/${PACKAGING_REPO}/issues}"
+FLATPAK_REPO_URL="${FLATPAK_REPO_URL:-https://${PACKAGING_REPO%%/*}.github.io/${PACKAGING_REPO##*/}/flatpak/repo}"
 # Pinned appimagetool (AppImageKit continuous build), verified by SHA-256.
 APPIMAGETOOL_URL="${APPIMAGETOOL_URL:-https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage}"
 APPIMAGETOOL_SHA256="${APPIMAGETOOL_SHA256:-b90f4a8b18967545fda78a445b27680a1642f1ef9488ced28b65398f2be7add2}"
