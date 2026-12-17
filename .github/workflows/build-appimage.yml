@@ -106,7 +106,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            binutils desktop-file-validate appstreamcli imagemagick jq \
+            binutils desktop-file-utils appstream imagemagick jq \
             squashfs-tools unzip x11-utils xvfb zsync
 
       - name: Build AppImage
