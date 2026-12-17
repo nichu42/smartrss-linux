@@ -18,8 +18,10 @@ TARGET="$(readlink -f "$TARGET")"
 LOG="smoke-appimage.log"
 
 cleanup() {
-  [ -n "${pid:-}" ] && kill "$pid" 2>/dev/null || true
-  [ -n "${pid:-}" ] && wait "$pid" 2>/dev/null || true
+  if [ -n "${pid:-}" ]; then
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  fi
 }
 trap cleanup EXIT
 
