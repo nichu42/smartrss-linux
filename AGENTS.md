@@ -22,6 +22,11 @@ should still be flagged to the author when the upstream PR is sent.
   (README + bundle.zip + screenshots). Reference only — builds always
   use upstream **release assets**, never this branch. The fork inherits
   upstream's ~263 MB history; that is expected, do not try to shrink it.
+  `main`'s history includes upstream's ancestry via an `-s ours` merge
+  (tree unchanged), so GitHub's ahead/behind badge only counts packaging
+  commits; as upstream adds release commits the fork will show as
+  "behind" again until the next `-s ours` merge of the updated
+  `upstream` branch — cosmetic only, do not merge upstream trees.
 - AppImage: single-file artifact with Gear Lever `.zsync` updates.
 - Flatpak: signed OSTree repository on GitHub Pages plus a single-file
   `.flatpak` bundle attached to each release. Flathub is out of scope.
