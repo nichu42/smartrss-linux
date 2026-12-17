@@ -68,6 +68,14 @@ check(
 check(isExec('AppRun'), 'AppRun is executable');
 check(isExec('smartrss'), 'smartrss binary is executable');
 check(fs.existsSync(path.join(root, 'lib/libflutter_linux_gtk.so')), 'Flutter engine library present');
+check(
+  fs.existsSync(path.join(root, 'lib/libayatana-appindicator3.so.1')),
+  'libayatana-appindicator3 bundled (tray plugin hard-links it)',
+);
+check(
+  fs.existsSync(path.join(root, 'lib/libdbusmenu-glib.so.4')),
+  'libdbusmenu-glib bundled (tray plugin hard-links it)',
+);
 
 // assets symlink bridges the binary's relative icon lookup.
 const assetsTarget = path.join(root, 'data/flutter_assets/assets/images/icon.png');

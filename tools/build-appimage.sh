@@ -57,6 +57,31 @@ unzip -q "$WORK_DIR/bundle.zip" -d "$WORK_DIR/unpacked"
 cp -a "$WORK_DIR/unpacked/bundle/." "$APPDIR/"
 chmod +x "$APPDIR/smartrss"
 
+# The tray plugin hard-links libayatana-appindicator3 and libdbusmenu-glib,
+# which minimal desktops/CI images may lack (the Freedesktop runtime lacks
+# them too — see the Flatpak manifest). Bundle them into lib/ when the
+# build host has them (CI installs them); the binary's $ORIGIN/lib RUNPATH
+# picks them up first. The rest of the GTK stack stays host-provided.
+for lib in libayatana-appindicator3.so.1 libdbusmenu-glib.so.4; do
+  src=""
+  if command -v ldconfig >/dev/null 2>&1; then
+    # No early awk exit: under pipefail ldconfig would die of SIGPIPE.
+    cache="$(ldconfig -p 2>/dev/null || true)"
+    src="$(printf '%s\n' "$cache" | awk -v l="$lib" '$1 == l && !found {print $NF; found=1}')"
+  fi
+  if [ -z "$src" ]; then
+    for cand in "/usr/lib/x86_64-linux-gnu/$lib" "/usr/lib/$lib" "/usr/lib64/$lib"; do
+      if [ -e "$cand" ]; then src="$cand"; break; fi
+    done
+  fi
+  if [ -n "$src" ] && [ -e "$src" ]; then
+    cp -L "$src" "$APPDIR/lib/$lib"
+    echo "build-appimage: bundled $lib from $src"
+  else
+    echo "build-appimage: WARNING: $lib not found on build host; AppImage will need it from the system" >&2
+  fi
+done
+
 # Fail closed if upstream changed its icon without regenerating ours.
 check_icon_source "$APPDIR"
 
