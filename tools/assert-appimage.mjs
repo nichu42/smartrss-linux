@@ -88,6 +88,10 @@ check(
   fs.existsSync(path.join(root, 'lib/libEGL.so.1')),
   'libEGL bundled (Flutter dlopens it at runtime)',
 );
+check(
+  fs.existsSync(path.join(root, 'lib/libGLESv2.so.2')),
+  'libGLESv2 bundled (Flutter dlopens it at runtime)',
+);
 
 // assets symlink bridges the binary's relative icon lookup.
 const assetsTarget = path.join(root, 'data/flutter_assets/assets/images/icon.png');
