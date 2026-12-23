@@ -27,8 +27,16 @@ APPIMAGETOOL_SHA256="${APPIMAGETOOL_SHA256:-b90f4a8b18967545fda78a445b27680a1642
 # a fallback for build hosts without ImageMagick.
 
 # Print the latest upstream release tag (plain version number, e.g. 1.2.44).
+# Authenticate when GH_TOKEN/GITHUB_TOKEN is in the environment (CI sets
+# GH_TOKEN): unauthenticated API requests share a 60/hr per-IP limit and
+# intermittently 403 on shared runner IPs.
 resolve_upstream_tag() {
-  curl -fsSL -H 'Accept: application/vnd.github+json' \
+  local -a auth=()
+  local token="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
+  if [ -n "$token" ]; then
+    auth=(-H "Authorization: Bearer $token")
+  fi
+  curl -fsSL -H 'Accept: application/vnd.github+json' "${auth[@]}" \
     "https://api.github.com/repos/${UPSTREAM_REPO}/releases/latest" \
     | sed -n 's/.*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1
 }

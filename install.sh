@@ -30,6 +30,8 @@ Usage: install.sh [options]
 
 Environment:
   SMARTRSS_REPO    GitHub repository (default: nichu42/smartrss-linux)
+  GH_TOKEN         Optional token authenticating the GitHub release lookup
+  GITHUB_TOKEN     Same, used if GH_TOKEN is unset
 EOF
 }
 
@@ -97,8 +99,16 @@ else
   api="$api/latest"
 fi
 
+# Authenticate when GH_TOKEN/GITHUB_TOKEN is set: unauthenticated API
+# requests share a 60/hr per-IP limit and can 403 on shared/NAT addresses.
+api_auth=()
+api_token="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
+if [ -n "$api_token" ]; then
+  api_auth=(-H "Authorization: Bearer $api_token")
+fi
+
 release_json="$(curl -fsSL --proto '=https' --tlsv1.2 \
-  -H 'Accept: application/vnd.github+json' "$api")"
+  -H 'Accept: application/vnd.github+json' "${api_auth[@]}" "$api")"
 tag="$(jq -r '.tag_name' <<<"$release_json")"
 appimage_name="$(jq -r '.assets[] | select(.name | endswith(".AppImage")) | .name' <<<"$release_json" | head -1)"
 
