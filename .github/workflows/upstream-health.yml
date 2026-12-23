@@ -38,10 +38,8 @@ jobs:
           # shellcheck source=tools/common.sh
           source tools/common.sh
 
-          upstream_json="$(curl -fsSL -H 'Accept: application/vnd.github+json' \
-            "https://api.github.com/repos/${UPSTREAM_REPO}/releases/latest")"
-          upstream_tag="$(printf '%s' "$upstream_json" | sed -n 's/.*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)"
-          upstream_published="$(printf '%s' "$upstream_json" | sed -n 's/.*"published_at":[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)"
+          upstream_tag="$(gh api "repos/${UPSTREAM_REPO}/releases/latest" --jq .tag_name)"
+          upstream_published="$(gh api "repos/${UPSTREAM_REPO}/releases/latest" --jq .published_at)"
           echo "upstream latest: $upstream_tag (published $upstream_published)"
 
           open_issue() {
