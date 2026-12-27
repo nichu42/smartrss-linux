@@ -30,13 +30,12 @@ flatpak install --user smartrss-linux io.github.vinsonguo.SmartRSS
    `build-info.json`).
 3. Renders `flatpak/io.github.vinsonguo.SmartRSS.flatpak.yml.in`
    (desktop entry + metainfo via `tools/render-metadata.sh`).
-4. Builds modules in order: vendored `intltool` (build-only, removed from
-   the final app), `libdbusmenu-glib` (git pin; autotools with local
-   GTK_DOC/HAVE_VALGRIND workarounds — see manifest comments),
-   `libayatana-indicator`, `libayatana-appindicator`, then the app itself.
-   The two Ayatana/dbusmenu libraries are required because the upstream
-   tray plugin links them (`DT_NEEDED`) and the Freedesktop runtime does
-   not ship them.
+4. Builds modules in order: `libmtdev` (git pin), `libevdev`,
+   `libinput`, `libjxl`, `libenchant`, then the app itself. The upstream
+   bundle's WebKit hard-links `libinput.so.10`, `libjxl.so.0.13` and
+   `libenchant-2.so.2`, none of which the Freedesktop runtime ships
+   (the pre-1.2.63 tray libraries `libayatana-*`/`libdbusmenu-glib` are
+   gone: upstream's tray now speaks StatusNotifier over D-Bus directly).
 5. Asserts the installed tree (`tools/assert-flatpak.mjs`).
 
 Local build:

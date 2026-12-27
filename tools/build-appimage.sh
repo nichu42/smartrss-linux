@@ -91,9 +91,7 @@ while IFS= read -r path; do
   BUNDLED_COUNT=$((BUNDLED_COUNT + 1))
 done < <(sort -u "$DEP_PATHS")
 echo "build-appimage: bundled $BUNDLED_COUNT host libraries into lib/"
-for lib in libayatana-appindicator3.so.1 libdbusmenu-glib.so.4 libpulse.so.0; do
-  [ -e "$APPDIR/lib/$lib" ] || echo "build-appimage: WARNING: $lib was not bundled (missing on build host?)" >&2
-done
+[ -e "$APPDIR/lib/libpulse.so.0" ] || echo "build-appimage: WARNING: libpulse.so.0 was not bundled (missing on build host?)" >&2
 
 # dlopen'ed at runtime by the Flutter engine (not in any DT_NEEDED closure):
 # EGL/GLES/GL dispatch libraries. Their DRI driver modules remain

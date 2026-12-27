@@ -68,14 +68,36 @@ check(
 check(isExec('AppRun'), 'AppRun is executable');
 check(isExec('smartrss'), 'smartrss binary is executable');
 check(fs.existsSync(path.join(root, 'lib/libflutter_linux_gtk.so')), 'Flutter engine library present');
-check(
-  fs.existsSync(path.join(root, 'lib/libayatana-appindicator3.so.1')),
-  'libayatana-appindicator3 bundled (tray plugin hard-links it)',
-);
-check(
-  fs.existsSync(path.join(root, 'lib/libdbusmenu-glib.so.4')),
-  'libdbusmenu-glib bundled (tray plugin hard-links it)',
-);
+// Tray libraries are only required if a bundled ELF hard-links them
+// (pre-1.2.63 tray_manager did; v1.2.63's cnativeapi tray speaks
+// StatusNotifier over D-Bus directly and needs neither).
+const neededLibs = new Set();
+{
+  const elfFiles = ['smartrss'];
+  try {
+    for (const entry of fs.readdirSync(path.join(root, 'lib'))) {
+      elfFiles.push(path.join('lib', entry));
+    }
+  } catch {
+    // lib/ missing is reported by the checks below.
+  }
+  for (const rel of elfFiles) {
+    try {
+      const out = execFileSync('readelf', ['-d', path.join(root, rel)], {encoding: 'utf8'});
+      for (const m of out.matchAll(/Shared library: \[([^\]]+)\]/g)) neededLibs.add(m[1]);
+    } catch {
+      // Non-ELF entries (symlinks resolve fine; anything else is ignored).
+    }
+  }
+}
+for (const lib of ['libayatana-appindicator3.so.1', 'libdbusmenu-glib.so.4']) {
+  check(
+    !neededLibs.has(lib) || fs.existsSync(path.join(root, `lib/${lib}`)),
+    neededLibs.has(lib)
+      ? `${lib} bundled (hard-linked by a bundled ELF)`
+      : `${lib} not needed by any bundled ELF`,
+  );
+}
 check(
   fs.existsSync(path.join(root, 'lib/libpulse.so.0')),
   'libpulse bundled (audio stack is not on minimal desktops)',

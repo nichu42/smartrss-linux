@@ -135,10 +135,11 @@ into `io.github.vinsonguo.SmartRSS` in place (that ref stays frozen at
 
 GitHub Actions watches upstream releases and, for each new tag, downloads
 the exact `SmartRSS-linux-x64.tar.gz`, verifies its SHA-256 into `build-info.json`,
-repackages it (AppImage via pinned `appimagetool`; Flatpak via
-`flatpak-builder` on the Freedesktop runtime, including source-built
-`libayatana-appindicator`/`libdbusmenu-glib` which the runtime lacks and
-the tray plugin needs), runs artifact assertions and Xvfb smoke tests, and
+repackages it (AppImage via pinned `appimagetool`, bundling the build
+host's library closure; Flatpak via `flatpak-builder` on the Freedesktop
+runtime, including source-built `libinput`/`libjxl`/`libenchant` which
+the runtime lacks and the bundled WebKit needs), runs artifact
+assertions and Xvfb smoke tests, and
 publishes signed releases plus a signed Flatpak repository on GitHub Pages.
 The AppImage build job is read-only; only the publish job receives write
 access or the Flatpak GPG key. See [AGENTS.md](AGENTS.md) for invariants and

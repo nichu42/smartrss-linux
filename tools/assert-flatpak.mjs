@@ -7,6 +7,7 @@
 //
 // Usage: node tools/assert-flatpak.mjs <build-dir>
 
+import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -64,14 +65,45 @@ check(
   fs.existsSync(path.join(app, 'smartrss/lib/libflutter_linux_gtk.so')),
   'Flutter engine library present',
 );
-check(
-  fs.existsSync(path.join(app, 'lib/libayatana-appindicator3.so.1')),
-  'libayatana-appindicator3 bundled (not in Freedesktop runtime)',
-);
-check(
-  fs.existsSync(path.join(app, 'lib/libdbusmenu-glib.so.4')),
-  'libdbusmenu-glib bundled (not in Freedesktop runtime)',
-);
+// Tray libraries only if a bundled ELF hard-links them (v1.2.63's
+// cnativeapi tray speaks StatusNotifier over D-Bus directly).
+const neededLibs = new Set();
+{
+  const elfFiles = [path.join(app, 'smartrss/smartrss')];
+  try {
+    for (const entry of fs.readdirSync(path.join(app, 'smartrss/lib'))) {
+      elfFiles.push(path.join(app, 'smartrss/lib', entry));
+    }
+  } catch {
+    // Reported by the checks below.
+  }
+  for (const file of elfFiles) {
+    try {
+      const out = execFileSync('readelf', ['-d', file], {encoding: 'utf8'});
+      for (const m of out.matchAll(/Shared library: \[([^\]]+)\]/g)) neededLibs.add(m[1]);
+    } catch {
+      // Non-ELF entries are ignored.
+    }
+  }
+}
+for (const lib of ['libayatana-appindicator3.so.1', 'libdbusmenu-glib.so.4']) {
+  check(
+    !neededLibs.has(lib) || fs.existsSync(path.join(app, `lib/${lib}`)),
+    neededLibs.has(lib)
+      ? `${lib} bundled (hard-linked by a bundled ELF)`
+      : `${lib} not needed by any bundled ELF`,
+  );
+}
+// Libraries this manifest builds because upstream hard-links them but
+// the Freedesktop runtime does not ship them.
+for (const lib of ['libinput.so.10', 'libjxl.so.0.13', 'libenchant-2.so.2']) {
+  check(
+    !neededLibs.has(lib) || fs.existsSync(path.join(app, `lib/${lib}`)),
+    neededLibs.has(lib)
+      ? `${lib} bundled (hard-linked by a bundled ELF)`
+      : `${lib} not needed by any bundled ELF`,
+  );
+}
 check(
   fs.existsSync(path.join(app, 'smartrss/data/flutter_assets/assets/images/icon.png')),
   'assets symlink resolves to flutter_assets icon',

@@ -27,89 +27,13 @@ finish-args:
   - --socket=pulseaudio
   # GPU rendering (Flutter Impeller/OpenGL) and hardware media decoding.
   - --device=dri
-  # System tray (tray_manager/libayatana-appindicator over StatusNotifier).
-  # The sandbox PID is 2, so the owned name is fixed.
+  # System tray: upstream's cnativeapi speaks StatusNotifier directly
+  # over D-Bus (no libayatana/libdbusmenu link since v1.2.63). The
+  # sandbox PID is 2, so the owned item name is fixed.
   - --talk-name=org.kde.StatusNotifierWatcher
   - --own-name=org.freedesktop.StatusNotifierItem-2-1
 
 modules:
-  # The Freedesktop runtime lacks libayatana-appindicator3 and
-  # libdbusmenu-glib, which the upstream tray plugin links against
-  # (DT_NEEDED), so the app cannot start without them. Build both from
-  # pinned sources; intltool is vendored because libdbusmenu's autotools
-  # setup needs its aclocal macros and the SDK does not ship them.
-  - name: intltool
-    buildsystem: simple
-    build-commands:
-      - ./configure --prefix=/app
-      - make -j$FLATPAK_BUILDER_MAKE_JOBS
-      - make install
-    sources:
-      - type: archive
-        url: https://launchpad.net/intltool/trunk/0.51.0/+download/intltool-0.51.0.tar.gz
-        sha256: 67c74d94196b153b774ab9f89b2fa6c6ba79352407037c8c14d5aeb334e959cd
-
-  - name: libdbusmenu-glib
-    # Simple buildsystem on purpose: upstream's autogen.sh needs
-    # gnome-common (absent from the SDK). Drive autoreconf directly and stub
-    # GTK_DOC_CHECK + gtk-doc.make (docs are disabled anyway).
-    buildsystem: simple
-    build-options:
-      append-path: /app/bin
-    build-commands:
-      - mkdir -p aclocal-stub
-      - printf 'AC_DEFUN([GTK_DOC_CHECK],[AM_CONDITIONAL([ENABLE_GTK_DOC],[false])])\n' > aclocal-stub/gtk-doc-stub.m4
-      - printf 'EXTRA_DIST =\n' > gtk-doc.make
-      # HAVE_VALGRIND's AM_CONDITIONAL is nested inside AS_IF, which modern
-      # automake rejects ("conditional was never defined"). Hoist it out.
-      - |
-        python3 - <<'PYEOF'
-        import pathlib
-        p = pathlib.Path("configure.ac")
-        s = p.read_text()
-        cond = 'AM_CONDITIONAL([HAVE_VALGRIND], [test "x$have_valgrind" = "xyes"])'
-        assert cond in s
-        s = s.replace(cond + "\n", "", 1)
-        anchor = "PKG_CHECK_MODULES(DBUSMENUTESTSVALGRIND, valgrind, have_valgrind=yes, have_valgrind=no)\n])"
-        assert anchor in s
-        s = s.replace(anchor, anchor + "\n" + cond, 1)
-        p.write_text(s)
-        PYEOF
-      - ACLOCAL_PATH=/app/share/aclocal:$PWD/aclocal-stub autoreconf -fi
-      - CFLAGS='-DGLIB_DISABLE_DEPRECATION_WARNINGS' ./configure --prefix=/app --with-gtk=3 --disable-vala --disable-tests --disable-introspection --disable-benchmarks --disable-dumper
-      - make -j$FLATPAK_BUILDER_MAKE_JOBS
-      - make install
-    sources:
-      - type: git
-        url: https://github.com/Happy-Ferret/libdbusmenu.git
-        commit: 4d03141aea4e2ad0f04ab73cf1d4f4bcc4a19f6c
-
-  - name: libayatana-indicator
-    buildsystem: cmake-ninja
-    config-opts:
-      - -DENABLE_TESTS=OFF
-      - -DENABLE_IDO=OFF
-      # Pin lib/ (CI CMake otherwise picks lib64/, whose pkgconfig dir the
-      # next module does not search).
-      - -DCMAKE_INSTALL_LIBDIR=lib
-    sources:
-      - type: archive
-        url: https://github.com/AyatanaIndicators/libayatana-indicator/archive/refs/tags/0.9.5.tar.gz
-        sha256: 73d71c908b803f12e4a5ecd8392511b58afbdd0c82ad7909611a17bb7847c5c8
-
-  - name: libayatana-appindicator
-    buildsystem: cmake-ninja
-    config-opts:
-      - -DENABLE_GTKDOC=OFF
-      - -DENABLE_BINDINGS_VALA=OFF
-      - -DENABLE_BINDINGS_MONO=OFF
-      - -DENABLE_TESTS=OFF
-      - -DCMAKE_INSTALL_LIBDIR=lib
-    sources:
-      - type: archive
-        url: https://github.com/AyatanaIndicators/libayatana-appindicator/archive/refs/tags/0.5.93.tar.gz
-        sha256: cbefed7a918a227bf71286246e237fcd3a9c8499b3eaac4897811a869409edf0
-
   # libmtdev + libevdev + libinput: the upstream bundle's libWPEWebKit
   # (needed by the in-app WebView) links libinput.so.10, which no
   # Freedesktop runtime ships. Build the chain from source; libinput's
@@ -202,9 +126,9 @@ modules:
   - name: smartrss
     buildsystem: simple
     build-commands:
-      # Clean up build-only files: vendored intltool (for libdbusmenu) and
-      # the libinput chain's headers/pkgconfig/tool binaries.
-      - rm -rf /app/bin/intltoolize /app/bin/intltool-update /app/bin/intltool-extract /app/bin/intltool-merge /app/bin/intltool-prepare /app/bin/intltool-check /app/share/intltool /app/share/aclocal/intltool.m4 /app/bin/libinput /app/bin/mtdev-test /app/bin/enchant-2 /app/bin/enchant-lsmod-2 /app/include/libinput.h /app/include/libevdev-1.0 /app/include/mtdev.h /app/include/mtdev-mapping.h /app/include/mtdev-plumbing.h /app/lib/pkgconfig/libinput.pc /app/lib/pkgconfig/libevdev.pc /app/lib/pkgconfig/mtdev.pc /app/include/enchant-2 /app/lib/pkgconfig/enchant-2.pc
+      # Clean up build-only files: the libinput chain's headers/pkgconfig/
+      # tool binaries (and libenchant's).
+      - rm -rf /app/bin/libinput /app/bin/mtdev-test /app/bin/enchant-2 /app/bin/enchant-lsmod-2 /app/include/libinput.h /app/include/libevdev-1.0 /app/include/mtdev.h /app/include/mtdev-mapping.h /app/include/mtdev-plumbing.h /app/lib/pkgconfig/libinput.pc /app/lib/pkgconfig/libevdev.pc /app/lib/pkgconfig/mtdev.pc /app/include/enchant-2 /app/lib/pkgconfig/enchant-2.pc
 
       # Install the upstream bundle verbatim under /app/smartrss. The binary
       # resolves lib/ and data/flutter_assets/ relative to its own path.
