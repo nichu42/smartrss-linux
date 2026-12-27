@@ -132,11 +132,15 @@ if [ ! -e "$APPDIR/lib/libjpeg.so.62" ] \
   cmake -S "$WORK_DIR/mozjpeg-src" -B "$WORK_DIR/mozjpeg-build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$WORK_DIR/mozjpeg-install" \
-    -DCMAKE_INSTALL_LIBDIR=lib \
+    -DCMAKE_INSTALL_LIBDIR=lib -DLIBDIR=lib \
     -DENABLE_SHARED=ON -DENABLE_STATIC=OFF -DWITH_TURBOJPEG=OFF -DWITH_JAVA=OFF
   cmake --build "$WORK_DIR/mozjpeg-build" -j"$(nproc)"
   cmake --install "$WORK_DIR/mozjpeg-build"
-  add_extra_lib_dir "$WORK_DIR/mozjpeg-install/lib"
+  # mozjpeg historically installs to lib64/ despite CMAKE_INSTALL_LIBDIR;
+  # register whichever directories exist.
+  for sub in lib lib64; do
+    [ -d "$WORK_DIR/mozjpeg-install/$sub" ] && add_extra_lib_dir "$WORK_DIR/mozjpeg-install/$sub"
+  done
 fi
 
 if [ ! -e "$APPDIR/lib/libjxl.so.0.13" ] \
