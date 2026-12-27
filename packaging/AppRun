@@ -15,4 +15,22 @@ cd "$HERE"
 # tools/build-appimage.sh) must win for transitive dependencies too.
 LD_LIBRARY_PATH="$HERE/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export LD_LIBRARY_PATH
+# WPE WebKit helpers: prefer the helpers staged in libexec/ (built to
+# match the bundled libWPEWebKit with WEBKIT_EXEC_PATH enabled); fall back
+# to a system wpewebkit install if present. Without matching helpers, the
+# embedded WebView aborts at startup.
+for d in "$HERE/libexec/wpe-webkit-2.0" \
+         /usr/lib/x86_64-linux-gnu/wpe-webkit-2.0 \
+         /usr/lib64/wpe-webkit-2.0 \
+         /usr/lib/wpe-webkit-2.0; do
+  if [ -x "$d/WPENetworkProcess" ]; then
+    WEBKIT_EXEC_PATH="$d"
+    export WEBKIT_EXEC_PATH
+    break
+  fi
+done
+if [ -d "$HERE/lib/wpe-webkit-2.0/injected-bundle" ]; then
+  WEBKIT_INJECTED_BUNDLE_PATH="$HERE/lib/wpe-webkit-2.0/injected-bundle"
+  export WEBKIT_INJECTED_BUNDLE_PATH
+fi
 exec "$HERE/smartrss" "$@"

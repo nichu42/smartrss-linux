@@ -42,12 +42,21 @@ should still be flagged to the author when the upstream PR is sent.
    Desktop entry filename, `Icon=`, `StartupWMClass=`, Flatpak id,
    metainfo id and hicolor icon names all derive from it; that chain is
    what makes the Wayland window icon/dock grouping work.
-2. Build only from upstream **release assets**
-   (`SmartRSS-linux-x64.tar.gz` of a tag since v1.2.63; `bundle.zip`
-   before), pinned by SHA-256 into `build-info.json` and the Flatpak
-   manifest. Never build from a loose checkout. Tags may or may not carry
-   a `v` prefix — the raw tag is the download path, `version_from_tag`
-   derives the plain version for artifact names.
+2. Build only from upstream **release assets**:
+   - AppImage: `SmartRSS-linux-x64.tar.gz` (pinned by SHA-256 into
+     `build-info.json`), replacing upstream's incomplete WPE WebKit
+     libraries (missing helpers, hardcoded `PKGLIBEXECDIR`, glibc 2.43)
+     with a cached relocatable WPE WebKit 2.54.6 build (`WEBKIT_EXEC_PATH`
+     enabled) built on `ubuntu-24.04` (glibc 2.39 floor).
+   - Flatpak: `SmartRSS-linux-x86_64.flatpak` (pinned by SHA-256 into
+     `flatpak-build-info.json`), repackaging upstream's GNOME-runtime
+     Flatpak to strip the unused 125 MiB duplicate `libWPEWebKit` and dev
+     headers while adding our wrapper, `assets` symlink, multi-size
+     hicolor icons, tray `--own-name=org.kde.StatusNotifierItem-2-1`, and
+     signed GitHub Pages OSTree repository.
+   Never build from a loose checkout. Tags may or may not carry a `v`
+   prefix — the raw tag is the download path, `version_from_tag` derives
+   the plain version for artifact names.
 3. The bundle is installed **verbatim** (`smartrss`, `lib/`, `data/`). The
    only additions are packaging metadata and the `assets` symlink
    (`AppDir/assets`, `/app/smartrss/assets` →
@@ -61,14 +70,15 @@ should still be flagged to the author when the upstream PR is sent.
    `packaging/icons/` is only a fallback for build hosts without
    ImageMagick (refresh it with `tools/make-icons.sh` when the upstream
    icon changes).
-5. Never publish without that format's gate. AppImage: artifact
-   assertions, Xvfb smoke on ubuntu-26.04 (glibc 2.43 —
-   upstream's bundled WebKit requires GLIBC_2.42/2.43, so the 24.04
-   build runner cannot launch it; the AppImage's runtime floor is 2.43).
-   Flatpak: `assert-flatpak`, binary-ldd sanity via smoke, manifest/
-   metainfo validation. Releases start as drafts (AppImage) and are only
-   published after download-back verification; the Flatpak repo deploy
-   happens only after its smoke test.
+5. **Never publish without that format's gate.** AppImage: artifact
+   assertions, Xvfb smoke on `ubuntu-24.04` (glibc 2.39 floor — minimal
+   host without system GTK/WPE). Flatpak: `assert-flatpak`, Xvfb smoke,
+   manifest/metainfo validation. Releases start as drafts (AppImage) and
+   are only published after download-back verification; the Flatpak repo
+   deploy happens only after its smoke test. Both smoke tests assert the
+   app stays alive for 7+ seconds after the window appears (v1.2.63's
+   in-app WebView aborts within seconds when WPE WebKit helper
+   executables are missing or unreachable).
 6. Build jobs are read-only (`contents: read`, `persist-credentials:
    false`, no write token). Only `publish` jobs get write permissions;
    only the Flatpak publish job may receive `FLATPAK_GPG_PRIVATE_KEY`.
@@ -102,9 +112,9 @@ should still be flagged to the author when the upstream PR is sent.
 | `flatpak/*.yml.in` | Flatpak manifest template (rendered at build time) |
 | `tools/common.sh` | App-id, upstream/packaging repos, pinned tool hashes, upstream helpers |
 | `tools/build-appimage.sh` | Download bundle → AppDir → appimagetool → embed upd_info → zsync + build-info |
-| `tools/build-flatpak.sh` | Resolve runtime, render manifest, flatpak-builder, assert |
+| `tools/build-flatpak.sh` | Download upstream `.flatpak`, extract payload, render manifest, flatpak-builder, assert |
 | `tools/publish-flatpak-repo.sh` | Export/sign OSTree repo + single-file bundle |
-| `tools/resolve-runtime.sh` | Newest Freedesktop runtime branch from Flathub |
+| `tools/resolve-runtime.sh` | Newest GNOME runtime branch from Flathub (for advisory drift check) |
 | `tools/render-metadata.sh` | Render desktop entry + metainfo from templates |
 | `tools/generate-icons.sh` | Generate hicolor set from a bundle icon.png (fallback: committed set) |
 | `tools/make-icons.sh` | Regenerate the committed fallback hicolor set from `packaging/icons/icon-1024.png` |
@@ -126,11 +136,11 @@ should still be flagged to the author when the upstream PR is sent.
   runs regardless of its result. Also hosts the advisory
   `dependency-check` job (never gates).
 - `build-appimage.yml`: reusable pipeline (`workflow_call` only) —
-  `context` → `build` → `smoke-2604` → `publish`, plus
-  `report-failure`/`report-success` issue bookkeeping.
+  `context` → `build` (with cached WPE WebKit stack) → `smoke-2404` →
+  `publish`, plus `report-failure`/`report-success` issue bookkeeping.
 - `flatpak.yml`: reusable pipeline (`workflow_call`) + push canaries on
   packaging paths (build+smoke, publish gated off). Jobs: `context` →
-  `build` (offline source build + unsigned test bundle + smoke) →
+  `build` (repackage upstream `.flatpak` + unsigned test bundle + smoke) →
   `publish` (sign, Pages, attach bundle) plus failure/success reporting.
 - `lint.yml`: shellcheck, `node --check`, desktop/metainfo validation,
   workflow YAML parse. `upstream-health.yml`: daily release-missing and

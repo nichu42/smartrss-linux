@@ -168,7 +168,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Compare published runtime with newest Freedesktop runtime
+      - name: Compare published runtime with newest GNOME runtime
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -183,7 +183,7 @@ jobs:
 
           gh label create flatpak-dependency --color FBCA04 \
             --description 'Flatpak runtime/dependency drift (advisory)' --force >/dev/null 2>&1 || true
-          title="Flatpak dependency drift: Freedesktop runtime"
+          title="Flatpak dependency drift: GNOME runtime"
           existing="$(gh issue list --label flatpak-dependency --state open \
             --json number,title --jq "[.[] | select(.title == \"$title\")] | first | .number // empty" || true)"
 
@@ -193,7 +193,7 @@ jobs:
           fi
 
           if [ "$newest" != "$published_branch" ]; then
-            body="Published Flatpak uses org.freedesktop.Platform//${published_branch}; newest available is //${newest}. The next packaging run will pick it up automatically if the manifest still builds. This issue is advisory and never gates a release."
+            body="Published Flatpak uses ${published_runtime}; newest available org.gnome.Platform is //${newest}. The next upstream Flatpak release that upgrades its runtime will be picked up automatically. This issue is advisory and never gates a release."
             if [ -n "$existing" ]; then
               gh issue comment "$existing" --body "$body"
             else

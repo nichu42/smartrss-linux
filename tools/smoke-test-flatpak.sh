@@ -55,6 +55,22 @@ if [ "$ok" -ne 1 ]; then
 fi
 
 sleep 2
+if ! kill -0 "$pid" 2>/dev/null; then
+  echo "smoke-test-flatpak: process exited after the window appeared" >&2
+  tail -200 "$LOG" >&2 || true
+  exit 1
+fi
+sleep 5
+if ! kill -0 "$pid" 2>/dev/null; then
+  echo "smoke-test-flatpak: process died within seconds of launch (WPE helpers missing?)" >&2
+  tail -200 "$LOG" >&2 || true
+  exit 1
+fi
+if grep -qE 'Unable to spawn a new child process|WPENetworkProcess' "$LOG"; then
+  echo "smoke-test-flatpak: WPE helper spawn failure in log" >&2
+  tail -200 "$LOG" >&2 || true
+  exit 1
+fi
 if grep -q "Error loading icon from file" "$LOG"; then
   echo "smoke-test-flatpak: GTK failed to load the window icon (assets symlink broken?)" >&2
   tail -200 "$LOG" >&2 || true

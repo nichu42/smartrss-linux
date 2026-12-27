@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: MIT
 //
 // Assert the installed /app tree of a flatpak-builder build directory:
-// desktop entry (Wayland app-id match), metainfo, icons, wrapper, bundle
+// desktop entry (Wayland app-id match), metainfo, icons, wrapper, WPE WebKit
+// libraries + helpers, dead-duplicate cleanup, tray D-Bus permissions, bundle
 // layout and license placement.
 //
 // Usage: node tools/assert-flatpak.mjs <build-dir>
 
-import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -38,12 +38,17 @@ const isExec = (rel) => {
   }
 };
 
-check(fs.existsSync(path.join(buildDir, 'metadata')), 'flatpak metadata present');
+const metadataPath = path.join(buildDir, 'metadata');
+const metadata = fs.existsSync(metadataPath) ? fs.readFileSync(metadataPath, 'utf8') : '';
+check(metadata.length > 0, 'flatpak metadata present');
+check(metadata.includes('org.kde.StatusNotifierWatcher=talk'), 'metadata grants StatusNotifierWatcher talk');
+check(metadata.includes('org.kde.StatusNotifierItem-2-1=own'), 'metadata grants StatusNotifierItem-2-1 own');
+check(metadata.includes('WEBKIT_EXEC_PATH=/app/libexec/wpe-webkit-2.0'), 'metadata sets WEBKIT_EXEC_PATH');
 
 const desktop = read(`share/applications/${APP_ID}.desktop`);
 check(desktop.includes(`StartupWMClass=${APP_ID}`), 'desktop StartupWMClass matches app-id');
 check(desktop.includes(`Icon=${APP_ID}`), 'desktop Icon names the app-id icon');
-check(/^Exec=smartrss-flatpak$/m.test(desktop), 'desktop Exec is the flatpak wrapper');
+check(/^Exec=smartrss-flatpak( %u)?$/m.test(desktop), 'desktop Exec is the flatpak wrapper');
 
 const metainfo = read(`share/metainfo/${APP_ID}.metainfo.xml`);
 check(metainfo.includes(`<id>${APP_ID}</id>`), 'metainfo id matches app-id');
@@ -65,47 +70,45 @@ check(
   fs.existsSync(path.join(app, 'smartrss/lib/libflutter_linux_gtk.so')),
   'Flutter engine library present',
 );
-// Tray libraries only if a bundled ELF hard-links them (v1.2.63's
-// cnativeapi tray speaks StatusNotifier over D-Bus directly).
-const neededLibs = new Set();
-{
-  const elfFiles = [path.join(app, 'smartrss/smartrss')];
-  try {
-    for (const entry of fs.readdirSync(path.join(app, 'smartrss/lib'))) {
-      elfFiles.push(path.join(app, 'smartrss/lib', entry));
-    }
-  } catch {
-    // Reported by the checks below.
-  }
-  for (const file of elfFiles) {
-    try {
-      const out = execFileSync('readelf', ['-d', file], {encoding: 'utf8'});
-      for (const m of out.matchAll(/Shared library: \[([^\]]+)\]/g)) neededLibs.add(m[1]);
-    } catch {
-      // Non-ELF entries are ignored.
-    }
-  }
-}
-for (const lib of ['libayatana-appindicator3.so.1', 'libdbusmenu-glib.so.4']) {
+
+// WPE WebKit runtime + helper executables (repackaged from upstream's Flatpak).
+for (const exe of ['WPENetworkProcess', 'WPEWebProcess', 'WPEGPUProcess']) {
   check(
-    !neededLibs.has(lib) || fs.existsSync(path.join(app, `lib/${lib}`)),
-    neededLibs.has(lib)
-      ? `${lib} bundled (hard-linked by a bundled ELF)`
-      : `${lib} not needed by any bundled ELF`,
-  );
-}
-// Libraries this manifest builds because upstream hard-links them but
-// the Freedesktop runtime does not ship them.
-for (const lib of ['libinput.so.10', 'libjxl.so.0.13', 'libenchant-2.so.2']) {
-  check(
-    !neededLibs.has(lib) || fs.existsSync(path.join(app, `lib/${lib}`)),
-    neededLibs.has(lib)
-      ? `${lib} bundled (hard-linked by a bundled ELF)`
-      : `${lib} not needed by any bundled ELF`,
+    isExec(`libexec/wpe-webkit-2.0/${exe}`),
+    `${exe} present in libexec (WPE WebKit helper)`,
   );
 }
 check(
-  fs.existsSync(path.join(app, 'smartrss/data/flutter_assets/assets/images/icon.png')),
+  fs.existsSync(path.join(app, 'lib/libWPEWebKit-2.0.so.1')),
+  'libWPEWebKit-2.0.so.1 present in /app/lib',
+);
+check(
+  fs.existsSync(path.join(app, 'lib/libwpe-1.0.so.1')),
+  'libwpe-1.0.so.1 present in /app/lib',
+);
+check(
+  fs.existsSync(path.join(app, 'lib/libWPEBackend-fdo-1.0.so.1')),
+  'libWPEBackend-fdo-1.0.so.1 present in /app/lib',
+);
+
+// Ensure upstream's unused duplicate WPE libs and build headers were stripped.
+const smartrssLibs = fs.existsSync(path.join(app, 'smartrss/lib'))
+  ? fs.readdirSync(path.join(app, 'smartrss/lib'))
+  : [];
+check(
+  !smartrssLibs.some((f) => f.startsWith('libWPEWebKit-2.0.so')),
+  'duplicate libWPEWebKit removed from smartrss/lib',
+);
+check(
+  !smartrssLibs.some((f) => f.startsWith('libwpe-1.0.so')),
+  'duplicate libwpe removed from smartrss/lib',
+);
+check(!fs.existsSync(path.join(app, 'include')), 'dev headers (/app/include) stripped');
+check(!fs.existsSync(path.join(app, 'lib/pkgconfig')), 'pkgconfig files stripped');
+
+// assets symlink bridges the binary's relative icon lookup.
+check(
+  fs.existsSync(path.join(app, 'smartrss/assets/images/icon.png')),
   'assets symlink resolves to flutter_assets icon',
 );
 check(

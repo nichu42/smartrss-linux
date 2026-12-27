@@ -52,7 +52,7 @@ const isExec = (rel) => {
 const desktop = read(`${APP_ID}.desktop`);
 check(desktop.includes(`StartupWMClass=${APP_ID}`), 'desktop StartupWMClass matches app-id');
 check(desktop.includes(`Icon=${APP_ID}`), 'desktop Icon names the app-id icon');
-check(/^Exec=smartrss$/m.test(desktop), 'desktop Exec is smartrss');
+check(/^Exec=smartrss( %u)?$/m.test(desktop), 'desktop Exec is smartrss');
 
 const metainfo = read(`usr/share/metainfo/${APP_ID}.metainfo.xml`);
 check(metainfo.includes(`<id>${APP_ID}</id>`), 'metainfo id matches app-id');
@@ -68,6 +68,30 @@ check(
 check(isExec('AppRun'), 'AppRun is executable');
 check(isExec('smartrss'), 'smartrss binary is executable');
 check(fs.existsSync(path.join(root, 'lib/libflutter_linux_gtk.so')), 'Flutter engine library present');
+// WPE WebKit helpers: without the source-built helpers + relocatable libs
+// the in-app WebView aborts the process at startup (see build script).
+for (const exe of ['WPENetworkProcess', 'WPEWebProcess', 'WPEGPUProcess']) {
+  check(
+    isExec(`libexec/wpe-webkit-2.0/${exe}`),
+    `${exe} present in libexec (source-built WPE WebKit helper)`,
+  );
+}
+check(
+  fs.existsSync(path.join(root, 'lib/libWPEWebKit-2.0.so.1')),
+  'source-built libWPEWebKit bundled',
+);
+check(
+  fs.existsSync(path.join(root, 'lib/libwpe-1.0.so.1')),
+  'source-built libwpe bundled',
+);
+check(
+  fs.existsSync(path.join(root, 'lib/libWPEBackend-fdo-1.0.so.1')),
+  'source-built libWPEBackend-fdo bundled',
+);
+check(
+  !fs.existsSync(path.join(root, 'lib/libWPEWebKit-2.0.so.1.11.7')),
+  'upstream bundled libWPEWebKit removed (helpers would not match)',
+);
 // Tray libraries are only required if a bundled ELF hard-links them
 // (pre-1.2.63 tray_manager did; v1.2.63's cnativeapi tray speaks
 // StatusNotifier over D-Bus directly and needs neither).
@@ -131,7 +155,7 @@ check(
 );
 
 // assets symlink bridges the binary's relative icon lookup.
-const assetsTarget = path.join(root, 'data/flutter_assets/assets/images/icon.png');
+const assetsTarget = path.join(root, 'assets/images/icon.png');
 check(fs.existsSync(assetsTarget), 'assets symlink resolves to flutter_assets icon');
 
 if (expectedUpdInfo) {

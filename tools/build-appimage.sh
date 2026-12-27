@@ -2,12 +2,16 @@
 # SPDX-License-Identifier: MIT
 #
 # Build the SmartRSS AppImage by repackaging the upstream prebuilt Flutter
-# bundle (release asset SmartRSS-linux-x64.tar.gz) unchanged into an AppDir.
+# bundle (release asset SmartRSS-linux-x64.tar.gz) unchanged into an AppDir,
+# replacing upstream's incomplete libWPEWebKit/libwpe copies (which lack
+# helper executables and hardcode a build-host PKGLIBEXECDIR) with a
+# relocatable WPE WebKit 2.54.6 build (WEBKIT_EXEC_PATH enabled).
 #
 # Layout (mirrors the bundle so the binary's $ORIGIN/lib RUNPATH and its
 # data/flutter_assets/ resolution keep working):
-#   AppDir/AppRun                     (cd to AppDir, exec ./smartrss)
-#   AppDir/smartrss, lib/, data/      (upstream bundle, verbatim)
+#   AppDir/AppRun                     (cd to AppDir, export paths, exec ./smartrss)
+#   AppDir/smartrss, lib/, data/      (upstream bundle + WPE + host closure)
+#   AppDir/libexec/wpe-webkit-2.0/    (WPE helper executables)
 #   AppDir/assets -> data/flutter_assets/assets
 #                                     (makes the binary's relative
 #                                      assets/images/icon.png lookup succeed)
@@ -17,14 +21,13 @@
 #
 # Usage: tools/build-appimage.sh [upstream-tag]
 # Env:   UPSTREAM_TAG, SMARTRSS_REPO, OUT_DIR (default dist), WORK_DIR,
+#        WPE_CACHE_DIR (optional reusable prefix for compiled WPE WebKit),
 #        APPIMAGETOOL (path to a local appimagetool AppImage),
 #        RELEASE_DATE (default today, UTC)
 #
-# Requires: curl, tar, node, readelf (binutils), zsyncmake (zsync package),
-# ImageMagick only for tools/make-icons.sh (icons are committed).
-# cmake/ninja/git/autoconf/nasm additionally, only on hosts lacking the
-# pinned SONAMEs (ICU 78, libxml2 .16, libjpeg .62, libjxl .0.13); the
-# script then builds those libraries from pinned sources.
+# Requires: curl, tar, node, readelf (binutils), zsyncmake (zsync package);
+# plus cmake/ninja/git/meson/ruby and WPE WebKit -dev packages on a cold WPE
+# cache (see .github/workflows/build-appimage.yml).
 
 set -euo pipefail
 
@@ -58,139 +61,154 @@ echo "build-appimage: ${UPSTREAM_ASSET_NAME} sha256 $BUNDLE_SHA256"
 mkdir -p "$WORK_DIR/unpacked"
 tar -xzf "$WORK_DIR/bundle.tar.gz" -C "$WORK_DIR/unpacked"
 [ -f "$WORK_DIR/unpacked/smartrss" ] || { echo "build-appimage: unexpected bundle layout" >&2; exit 1; }
-# Drop macOS AppleDouble files and any upstream share/ tree (some upstream
-# tarballs ship ./share/{applications,metainfo,icons} with a relative Exec;
-# the AppDir gets this fork's metadata under usr/share/ below).
+# Drop macOS AppleDouble files and any upstream share/ tree (the AppDir
+# gets this fork's metadata under usr/share/ below).
 find "$WORK_DIR/unpacked" -name '._*' -delete
 rm -rf "$WORK_DIR/unpacked/share"
 cp -a "$WORK_DIR/unpacked/." "$APPDIR/"
-# Before the ldd closure scan below: make DT_NEEDED sonames resolvable.
-fix_lib_soname_symlinks "$APPDIR/lib"
 chmod +x "$APPDIR/smartrss"
 
-# The bundled libWPEWebKit hard-links bleeding-edge SONAMEs that even
-# Ubuntu 24.04 does not ship (ICU 78, libxml2 .16, libjpeg .62,
-# libjxl .0.13). When the host cannot provide one, build the pinned
-# release from source into $WORK_DIR and let the closure scan below
-# bundle it (plus its deps). Hosts that already provide a library skip
-# its build. EXTRA_LIB_DIRS is the colon-separated search path the
-# scan adds after $APPDIR/lib.
-EXTRA_LIB_DIRS=""
-host_ldcache="$(ldconfig -p 2>/dev/null || true)"
-add_extra_lib_dir() {
-  EXTRA_LIB_DIRS="${EXTRA_LIB_DIRS:+$EXTRA_LIB_DIRS:}$1"
+# --- WPE WebKit stack (cached when WPE_CACHE_DIR is populated) --------------
+# Upstream's tarball ships libWPEWebKit/libwpe without helper executables
+# (WPENetworkProcess/WPEWebProcess/WPEGPUProcess) and compiled against
+# glibc 2.43 with a hard-coded build-host PKGLIBEXECDIR. Replacing those two
+# libraries with a source-built WPE WebKit 2.54.6 (WEBKIT_EXEC_PATH enabled)
+# makes the AppImage self-contained, relocatable under /tmp/.mount_*, and
+# compatible with the build host's glibc (Ubuntu 24.04 / glibc 2.39).
+WPE_PREFIX="${WPE_CACHE_DIR:-$WORK_DIR/wpe-install}"
+
+wpe_prefix_ready() {
+  local p="$1"
+  [ -e "$p/lib/libWPEWebKit-2.0.so.1" ] \
+    && [ -e "$p/lib/libwpe-1.0.so.1" ] \
+    && [ -e "$p/lib/libWPEBackend-fdo-1.0.so.1" ] \
+    && [ -x "$p/libexec/wpe-webkit-2.0/WPENetworkProcess" ] \
+    && [ -x "$p/libexec/wpe-webkit-2.0/WPEWebProcess" ] \
+    && [ -x "$p/libexec/wpe-webkit-2.0/WPEGPUProcess" ]
 }
-require_cmds() {
-  local lib="$1"; shift
-  local cmd
-  for cmd in "$@"; do
-    command -v "$cmd" >/dev/null 2>&1 || { echo "build-appimage: missing command: $cmd (needed to build $lib, absent on this host)" >&2; exit 1; }
+
+if wpe_prefix_ready "$WPE_PREFIX"; then
+  echo "build-appimage: reusing cached WPE WebKit stack from $WPE_PREFIX"
+else
+  for cmd in cmake ninja git meson python3; do
+    command -v "$cmd" >/dev/null 2>&1 || {
+      echo "build-appimage: missing command: $cmd (needed to build WPE WebKit)" >&2
+      exit 1
+    }
   done
-}
+  rm -rf "$WPE_PREFIX"
+  mkdir -p "$WPE_PREFIX"
 
-if [ ! -e "$APPDIR/lib/libicuuc.so.78" ] \
-  && ! grep -q 'libicuuc\.so\.78' <<<"$host_ldcache"; then
-  echo "build-appimage: building ICU 78.1 from source (host lacks libicuuc.so.78)"
-  curl -fsSL --proto '=https' --tlsv1.2 -o "$WORK_DIR/icu.tar.gz" \
-    "https://github.com/unicode-org/icu/releases/download/release-78.1/icu4c-78.1-sources.tgz"
-  echo "6217f58ca39b23127605cfc6c7e0d3475fe4b0d63157011383d716cb41617886  $WORK_DIR/icu.tar.gz" | sha256sum -c - >/dev/null
-  tar -xzf "$WORK_DIR/icu.tar.gz" -C "$WORK_DIR"
-  (
-    cd "$WORK_DIR/icu/source"
-    ./configure --prefix="$WORK_DIR/icu-install" --disable-tests --disable-samples
-    make -j"$(nproc)"
-    make install
-  )
-  add_extra_lib_dir "$WORK_DIR/icu-install/lib"
+  echo "build-appimage: building libwpe 1.16.2 from source"
+  git clone --depth 1 --branch "1.16.2" \
+    https://github.com/WebPlatformForEmbedded/libwpe.git "$WORK_DIR/libwpe-src"
+  [ "$(git -C "$WORK_DIR/libwpe-src" rev-parse HEAD)" = "f9ec67dddde98a89bd0368f6c22e2eec079f36bb" ] \
+    || { echo "build-appimage: libwpe checkout is not at the pinned 1.16.2 commit" >&2; exit 1; }
+  meson setup "$WORK_DIR/libwpe-build" "$WORK_DIR/libwpe-src" \
+    --prefix="$WPE_PREFIX" --buildtype=release -Dlibdir=lib
+  meson compile -C "$WORK_DIR/libwpe-build"
+  meson install -C "$WORK_DIR/libwpe-build"
+
+  echo "build-appimage: building WPEBackend-fdo 1.14.3 from source"
+  git clone --depth 1 --branch "1.14.3" \
+    https://github.com/Igalia/WPEBackend-fdo.git "$WORK_DIR/wpebackend-src"
+  [ "$(git -C "$WORK_DIR/wpebackend-src" rev-parse HEAD)" = "04ccf2ef1753e72345770fb0a60bf38c5a100de8" ] \
+    || { echo "build-appimage: WPEBackend-fdo checkout is not at the pinned 1.14.3 commit" >&2; exit 1; }
+  PKG_CONFIG_PATH="$WPE_PREFIX/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" \
+    meson setup "$WORK_DIR/wpebackend-build" "$WORK_DIR/wpebackend-src" \
+      --prefix="$WPE_PREFIX" --buildtype=release -Dlibdir=lib
+  meson compile -C "$WORK_DIR/wpebackend-build"
+  meson install -C "$WORK_DIR/wpebackend-build"
+
+  echo "build-appimage: building unifdef (WPE WebKit build tool)"
+  git clone https://github.com/fanf2/unifdef.git "$WORK_DIR/unifdef-src"
+  git -C "$WORK_DIR/unifdef-src" checkout --quiet 08d12cd3059fe072929ea001ad9833f5487fd355
+  make -C "$WORK_DIR/unifdef-src" CFLAGS="-std=gnu17"
+  make -C "$WORK_DIR/unifdef-src" prefix="$WPE_PREFIX" install
+
+  echo "build-appimage: building WPE WebKit 2.54.6 from source"
+  curl -fsSL --proto '=https' --tlsv1.2 -o "$WORK_DIR/wpewebkit.tar.xz" \
+    "https://wpewebkit.org/releases/wpewebkit-2.54.6.tar.xz"
+  echo "4f13364740c9fb2d406fb838f5d0369cfc7e9e8037fee5f42b3c7283ac36ffcb  $WORK_DIR/wpewebkit.tar.xz" | sha256sum -c - >/dev/null
+  tar -xJf "$WORK_DIR/wpewebkit.tar.xz" -C "$WORK_DIR"
+  # WebKit 2.54 only honors WEBKIT_EXEC_PATH under ENABLE(DEVELOPER_MODE)
+  # (removed for release builds in 2.52). Unguard the env lookup so AppRun
+  # can redirect helper spawning to the mounted AppDir's libexec tree.
+  python3 - "$WORK_DIR/wpewebkit-2.54.6/Source/WebKit/Shared/glib/ProcessExecutablePathGLib.cpp" <<'PYEOF'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+s = p.read_text()
+old = "#if ENABLE(DEVELOPER_MODE)"
+assert s.count(old) == 2, f"expected 2 DEVELOPER_MODE guards, found {s.count(old)}"
+p.write_text(s.replace(old, "#if 1 /* packaging: always honor WEBKIT_EXEC_PATH */"))
+PYEOF
+  PATH="$WPE_PREFIX/bin:$PATH" \
+  PKG_CONFIG_PATH="$WPE_PREFIX/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" \
+    cmake -S "$WORK_DIR/wpewebkit-2.54.6" -B "$WORK_DIR/wpewebkit-build" -G Ninja \
+      -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_C_FLAGS="-g0" \
+      -DCMAKE_CXX_FLAGS="-g0" \
+      -DCMAKE_INSTALL_PREFIX="$WPE_PREFIX" \
+      -DCMAKE_INSTALL_LIBDIR=lib \
+      -DCMAKE_PREFIX_PATH="$WPE_PREFIX" \
+      -DPORT=WPE \
+      -DENABLE_DOCUMENTATION=OFF \
+      -DENABLE_INTROSPECTION=OFF \
+      -DENABLE_MINIBROWSER=OFF \
+      -DENABLE_WEBDRIVER=OFF \
+      -DENABLE_BUBBLEWRAP_SANDBOX=OFF \
+      -DENABLE_SPEECH_SYNTHESIS=OFF \
+      -DENABLE_GAMEPAD=OFF \
+      -DENABLE_JOURNALD_LOG=OFF \
+      -DENABLE_WPE_QT_API=OFF \
+      -DENABLE_WPE_PLATFORM=ON \
+      -DENABLE_WPE_PLATFORM_HEADLESS=ON \
+      -DENABLE_WPE_PLATFORM_DRM=OFF \
+      -DUSE_GSTREAMER_TRANSCODER=OFF \
+      -DUSE_LIBBACKTRACE=OFF \
+      -DUSE_SYSPROF_CAPTURE=OFF \
+      -DUSE_AVIF=OFF \
+      -DUSE_JPEGXL=OFF
+  cmake --build "$WORK_DIR/wpewebkit-build" -j"$(nproc)"
+  cmake --install "$WORK_DIR/wpewebkit-build"
+
+  # Keep only runtime files in WPE_PREFIX so CI caching stays lean.
+  rm -rf "${WPE_PREFIX:?}/bin" "${WPE_PREFIX:?}/include" "${WPE_PREFIX:?}/share" "${WPE_PREFIX:?}/lib/pkgconfig"
+  strip --strip-unneeded "$WPE_PREFIX"/lib/lib*.so.*.* 2>/dev/null || true
+  strip --strip-unneeded "$WPE_PREFIX"/libexec/wpe-webkit-2.0/* 2>/dev/null || true
 fi
 
-if [ ! -e "$APPDIR/lib/libxml2.so.16" ] \
-  && ! grep -q 'libxml2\.so\.16' <<<"$host_ldcache"; then
-  echo "build-appimage: building libxml2 2.14.6 from source (host lacks libxml2.so.16)"
-  curl -fsSL --proto '=https' --tlsv1.2 -o "$WORK_DIR/libxml2.tar.xz" \
-    "https://download.gnome.org/sources/libxml2/2.14/libxml2-2.14.6.tar.xz"
-  echo "7ce458a0affeb83f0b55f1f4f9e0e55735dbfc1a9de124ee86fb4a66b597203a  $WORK_DIR/libxml2.tar.xz" | sha256sum -c - >/dev/null
-  tar -xJf "$WORK_DIR/libxml2.tar.xz" -C "$WORK_DIR"
-  (
-    cd "$WORK_DIR/libxml2-2.14.6"
-    ./configure --prefix="$WORK_DIR/libxml2-install" --disable-static \
-      --without-icu --without-python --without-readline --without-lzma
-    make -j"$(nproc)"
-    make install
-  )
-  add_extra_lib_dir "$WORK_DIR/libxml2-install/lib"
+# Replace upstream's incomplete WPE libraries with our relocatable build
+# (including dlopen'ed libWPEBackend-fdo and injected-bundle) before the
+# ldd closure scan so their dependencies are bundled cleanly.
+rm -f "$APPDIR"/lib/libWPEWebKit-2.0.so* "$APPDIR"/lib/libwpe-1.0.so*
+cp -a "$WPE_PREFIX"/lib/libWPE*.so* "$WPE_PREFIX"/lib/libwpe*.so* "$APPDIR/lib/"
+if [ -d "$WPE_PREFIX/lib/wpe-webkit-2.0" ]; then
+  cp -a "$WPE_PREFIX/lib/wpe-webkit-2.0" "$APPDIR/lib/"
 fi
-
-if [ ! -e "$APPDIR/lib/libjpeg.so.62" ] \
-  && ! grep -q 'libjpeg\.so\.62' <<<"$host_ldcache"; then
-  require_cmds "mozjpeg (libjpeg.so.62)" cmake ninja git nasm
-  echo "build-appimage: building mozjpeg 4.1.1 from source (host lacks libjpeg.so.62)"
-  git clone --depth 1 --branch "v4.1.1" --recurse-submodules --shallow-submodules \
-    https://github.com/mozilla/mozjpeg.git "$WORK_DIR/mozjpeg-src"
-  [ "$(git -C "$WORK_DIR/mozjpeg-src" rev-parse HEAD)" = "a2d2907ff023227e80c1e4efa809812410275a12" ] \
-    || { echo "build-appimage: mozjpeg checkout is not at the pinned v4.1.1 commit" >&2; exit 1; }
-  cmake -S "$WORK_DIR/mozjpeg-src" -B "$WORK_DIR/mozjpeg-build" -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_INSTALL_PREFIX="$WORK_DIR/mozjpeg-install" \
-    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-    -DCMAKE_INSTALL_LIBDIR="$WORK_DIR/mozjpeg-install/lib" \
-    -DENABLE_SHARED=ON -DENABLE_STATIC=OFF -DWITH_TURBOJPEG=OFF -DWITH_JAVA=OFF
-  cmake --build "$WORK_DIR/mozjpeg-build" -j"$(nproc)"
-  cmake --install "$WORK_DIR/mozjpeg-build"
-  # mozjpeg historically installs to lib64/ despite CMAKE_INSTALL_LIBDIR;
-  # register whichever directories exist.
-  for sub in lib lib64; do
-    [ -d "$WORK_DIR/mozjpeg-install/$sub" ] && add_extra_lib_dir "$WORK_DIR/mozjpeg-install/$sub"
-  done
-fi
-
-if [ ! -e "$APPDIR/lib/libjxl.so.0.13" ] \
-  && ! grep -q 'libjxl\.so\.0\.13' <<<"$host_ldcache"; then
-  require_cmds "libjxl 0.13" cmake ninja git
-  echo "build-appimage: building libjxl v0.13.0 from source (host lacks libjxl.so.0.13)"
-  git clone --depth 1 --branch "v0.13.0" --recurse-submodules --shallow-submodules \
-    https://github.com/libjxl/libjxl.git "$WORK_DIR/libjxl-src"
-  [ "$(git -C "$WORK_DIR/libjxl-src" rev-parse HEAD)" = "5a7da83447212fe4900fc29ce97430b881caa67e" ] \
-    || { echo "build-appimage: libjxl checkout is not at the pinned v0.13.0 commit" >&2; exit 1; }
-  cmake -S "$WORK_DIR/libjxl-src" -B "$WORK_DIR/libjxl-build" -G Ninja \
-    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-    -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_INSTALL_PREFIX="$WORK_DIR/libjxl-install" \
-    -DCMAKE_INSTALL_LIBDIR=lib \
-    -DBUILD_TESTING=OFF \
-    -DJPEGXL_ENABLE_TOOLS=OFF \
-    -DJPEGXL_ENABLE_MANPAGES=OFF \
-    -DJPEGXL_ENABLE_DOXYGEN=OFF \
-    -DJPEGXL_ENABLE_EXAMPLES=OFF \
-    -DJPEGXL_ENABLE_BENCHMARK=OFF \
-    -DJPEGXL_ENABLE_SJPEG=OFF \
-    -DJPEGXL_ENABLE_OPENEXR=OFF \
-    -DJPEGXL_ENABLE_JNI=OFF
-  cmake --build "$WORK_DIR/libjxl-build" -j"$(nproc)"
-  cmake --install "$WORK_DIR/libjxl-build"
-  add_extra_lib_dir "$WORK_DIR/libjxl-install/lib"
-fi
+mkdir -p "$APPDIR/libexec/wpe-webkit-2.0"
+cp -a "$WPE_PREFIX/libexec/wpe-webkit-2.0/." "$APPDIR/libexec/wpe-webkit-2.0/"
+fix_lib_soname_symlinks "$APPDIR/lib"
 
 # Bundle the runtime library closure from the build host into lib/
-# (everything ldd resolves for the binary and its plugins, except the
-# glibc core set). CI builds on ubuntu-26.04; the runtime floor is
-# glibc >= 2.43, set by upstream's bundled WebKit requiring
-# GLIBC_2.42/2.43 symbols from the host libc. Libraries already
-# shipped in the upstream bundle take precedence and are never replaced.
-# dlopen'ed GObject modules (pango/gdk-pixbuf loaders, IM modules) are not
-# part of the ldd closure and remain host-provided.
+# (everything ldd resolves for the binary, its plugins, and WPE helpers,
+# except the glibc/libstdc++ core set). CI builds on ubuntu-24.04, so the
+# runtime floor is glibc >= 2.39 (matching Ubuntu 24.04+, Fedora 40+,
+# Debian 13+, Arch, etc.). Libraries already in $APPDIR/lib take precedence
+# and are never replaced.
 BLACKLIST=" ld-linux-x86-64.so.2 libc.so.6 libm.so.6 libdl.so.2 libpthread.so.0 libstdc++.so.6 libgcc_s.so.1 "
 DEP_PATHS="$(mktemp)"
 DEP_MISSING="$(mktemp)"
 trap 'rm -f "$DEP_PATHS" "$DEP_MISSING"' EXIT
 while IFS= read -r elf; do
-  ldd_out="$(LD_LIBRARY_PATH="$APPDIR/lib${EXTRA_LIB_DIRS:+:$EXTRA_LIB_DIRS}" ldd "$elf" 2>/dev/null || true)"
+  ldd_out="$(LD_LIBRARY_PATH="$APPDIR/lib" ldd "$elf" 2>/dev/null || true)"
   printf '%s\n' "$ldd_out" | awk '/=> \// {print $3}' >> "$DEP_PATHS"
   # Unresolved on the build host means unresolved on minimal desktops
   # too (the smoke job has no system stack). Fail here with the
   # full list instead of one smoke failure per missing library.
   printf '%s\n' "$ldd_out" | awk '/=> not found/ {print $1}' >> "$DEP_MISSING"
-done < <(find "$APPDIR/lib" "$APPDIR/smartrss" -type f 2>/dev/null | sort -u)
+done < <(find "$APPDIR/lib" "$APPDIR/libexec/wpe-webkit-2.0" "$APPDIR/smartrss" -type f 2>/dev/null | sort -u)
 if [ -s "$DEP_MISSING" ]; then
   echo "build-appimage: libraries not resolved on this host (install their -dev/runtime packages):" >&2
   sort -u "$DEP_MISSING" >&2
@@ -208,8 +226,6 @@ while IFS= read -r path; do
   BUNDLED_COUNT=$((BUNDLED_COUNT + 1))
 done < <(sort -u "$DEP_PATHS")
 echo "build-appimage: bundled $BUNDLED_COUNT host libraries into lib/"
-# Host copies may have landed under versioned names only; ensure every
-# SONAME a bundled ELF needs has a file/symlink in lib/.
 fix_lib_soname_symlinks "$APPDIR/lib"
 [ -e "$APPDIR/lib/libpulse.so.0" ] || echo "build-appimage: WARNING: libpulse.so.0 was not bundled (missing on build host?)" >&2
 

@@ -50,15 +50,28 @@ version_from_tag() {
 # Release asset carrying the prebuilt Linux bundle since v1.2.63 (the old
 # bundle.zip asset was removed upstream). Layout: ./smartrss, ./lib/, ./data/.
 UPSTREAM_ASSET_NAME="SmartRSS-linux-x64.tar.gz"
+# Release asset carrying upstream's single-file Flatpak bundle (includes
+# upstream's GNOME-runtime WPE WebKit build + helper executables).
+UPSTREAM_FLATPAK_ASSET_NAME="SmartRSS-linux-x86_64.flatpak"
 
 upstream_asset_url() {
   echo "https://github.com/${UPSTREAM_REPO}/releases/download/$1/${UPSTREAM_ASSET_NAME}"
+}
+
+upstream_flatpak_url() {
+  echo "https://github.com/${UPSTREAM_REPO}/releases/download/$1/${UPSTREAM_FLATPAK_ASSET_NAME}"
 }
 
 # Download the upstream bundle tarball for a tag into $2 (file path).
 download_asset() {
   local tag="$1" dest="$2"
   curl -fsSL --proto '=https' --tlsv1.2 -o "$dest" "$(upstream_asset_url "$tag")"
+}
+
+# Download the upstream Flatpak bundle for a tag into $2 (file path).
+download_flatpak_asset() {
+  local tag="$1" dest="$2"
+  curl -fsSL --proto '=https' --tlsv1.2 -o "$dest" "$(upstream_flatpak_url "$tag")"
 }
 
 # Create SONAME symlinks for versioned libraries that ship without them.

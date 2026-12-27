@@ -33,8 +33,10 @@ Or install the single-file bundle attached to each
 (`SmartRSS-<version>-x86_64.flatpak`); it also registers the signed
 repository above for updates.
 
-The Flatpak runs on the Freedesktop runtime, so its GTK stack is bundled and
-consistent everywhere. App data lives in
+The Flatpak runs on the GNOME Platform runtime (matching upstream's
+official Flatpak), so its GTK and WPE WebKit stack is consistent
+everywhere while stripping ~125 MiB of unused duplicate libraries from
+upstream's bundle. App data lives in
 `~/.var/app/io.github.vinsonguo.SmartRSS/data/io.github.vinsonguo.SmartRSS/`;
 see [docs/flatpak.md](docs/flatpak.md) to migrate an existing profile.
 Pre-1.2.63 builds used the old app-id `com.vinsonguo.flutter_rss_reader`;
@@ -70,17 +72,14 @@ gh attestation verify SmartRSS-*.AppImage --repo nichu42/smartrss-linux
 
 ## Requirements and desktop notes
 
-- **System:** x86_64 Linux. The AppImage needs glibc ≥ 2.43 (Ubuntu
-  26.04+, Fedora 44+, or a rolling release) because upstream's bundled
-  WebKit requires GLIBC_2.42/2.43 symbols from the host libc; on such
-  systems it is fully self-contained (its library stack is built on
-  Ubuntu 26.04, plus pinned libraries no Ubuntu ships, built from
-  source at package time). The Flatpak carries its own
-  Freedesktop runtime, so its host floor is just Flatpak itself. As
-  with most GL applications, the mesa EGL vendor driver, fontconfig and
-  GObject loader modules are expected from the host (present on any
-  desktop GL stack). The Flatpak needs Flatpak 1.12+ and the Flathub
-  remote (for the Freedesktop runtime).
+- **System:** x86_64 Linux. The AppImage needs glibc ≥ 2.39 (Ubuntu
+  24.04 LTS+, Fedora 40+, Debian 13+, Linux Mint 22+, Arch, or any
+  current rolling release) and is self-contained (built on Ubuntu 24.04
+  with a relocatable WPE WebKit 2.54.6 + helper stack). The Flatpak
+  carries its own GNOME Platform runtime, so its host floor is just
+  Flatpak 1.12+ and the Flathub remote. As with most GL applications, the
+  mesa EGL vendor driver, fontconfig and GObject loader modules are
+  expected from the host (present on any desktop GL stack).
 - **Wayland icon/dock grouping:** since v1.2.63 the upstream binary has
   the GTK application-id `io.github.vinsonguo.SmartRSS` baked in (earlier
   releases: `com.vinsonguo.flutter_rss_reader`), and Wayland compositors
@@ -138,12 +137,11 @@ into `io.github.vinsonguo.SmartRSS` in place (that ref stays frozen at
 ## How it works and development
 
 GitHub Actions watches upstream releases and, for each new tag, downloads
-the exact `SmartRSS-linux-x64.tar.gz`, verifies its SHA-256 into `build-info.json`,
-repackages it (AppImage via pinned `appimagetool`, bundling the build
-host's library closure; Flatpak via `flatpak-builder` on the Freedesktop
-runtime, including source-built `libinput`/`libjxl`/`libenchant` which
-the runtime lacks and the bundled WebKit needs), runs artifact
-assertions and Xvfb smoke tests, and
+the release assets, verifies their SHA-256 into `build-info.json`,
+repackages them (AppImage via pinned `appimagetool` with a cached
+relocatable WPE WebKit 2.54.6 build and Ubuntu 24.04 library closure;
+Flatpak via `flatpak-builder` repackaging upstream's GNOME-runtime
+`.flatpak` bundle), runs artifact assertions and Xvfb smoke tests, and
 publishes signed releases plus a signed Flatpak repository on GitHub Pages.
 The AppImage build job is read-only; only the publish job receives write
 access or the Flatpak GPG key. See [AGENTS.md](AGENTS.md) for invariants and

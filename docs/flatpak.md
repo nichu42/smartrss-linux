@@ -23,25 +23,28 @@ flatpak install --user smartrss-linux io.github.vinsonguo.SmartRSS
 
 `tools/build-flatpak.sh <upstream-tag>`:
 
-1. Resolves the newest `org.freedesktop.Platform` branch
-   (`tools/resolve-runtime.sh`, override with `RUNTIME_VERSION`).
-2. Downloads the upstream release asset `SmartRSS-linux-x64.tar.gz` and
-   pins it in the manifest by URL + SHA-256 (also recorded in
-   `build-info.json`).
+1. Downloads upstream's release asset `SmartRSS-linux-x86_64.flatpak`
+   (which already contains upstream's GNOME-runtime WPE WebKit build and
+   `/app/libexec/wpe-webkit-2.0/*` helpers) and records its SHA-256 in
+   `flatpak-build-info.json`.
+2. Imports the bundle into a scratch OSTree repo, extracts its runtime
+   payload and reads the exact `org.gnome.Platform` / `org.gnome.Sdk`
+   branch from upstream's `metadata` so the prebuilt WPE WebKit stack
+   stays ABI-matched.
 3. Renders `flatpak/io.github.vinsonguo.SmartRSS.flatpak.yml.in`
-   (desktop entry + metainfo via `tools/render-metadata.sh`).
-4. Builds modules in order: `libmtdev` (git pin), `libevdev`,
-   `libinput`, `libjxl`, `libenchant`, then the app itself. The upstream
-   bundle's WebKit hard-links `libinput.so.10`, `libjxl.so.0.13` and
-   `libenchant-2.so.2`, none of which the Freedesktop runtime ships
-   (the pre-1.2.63 tray libraries `libayatana-*`/`libdbusmenu-glib` are
-   gone: upstream's tray now speaks StatusNotifier over D-Bus directly).
+   (desktop entry + metainfo via `tools/render-metadata.sh`, multi-size
+   hicolor icons via `tools/generate-icons.sh`).
+4. Runs `flatpak-builder` on the single `smartrss` module to strip
+   upstream's unused ~125 MiB duplicate `smartrss/lib/libWPEWebKit-2.0.so*`
+   and dev headers (`/include`, `/lib/pkgconfig`), add the
+   `smartrss-flatpak` wrapper, `assets` symlink, full `32`–`512` hicolor
+   icon set, `NOTICE`, and tray D-Bus permissions.
 5. Asserts the installed tree (`tools/assert-flatpak.mjs`).
 
 Local build:
 
 ```bash
-# needs flatpak, flatpak-builder, node, curl, tar
+# needs ostree, flatpak, flatpak-builder, node, curl
 tools/build-flatpak.sh            # latest upstream tag
 tools/publish-flatpak-repo.sh build/flatpak-work/build /tmp/test-repo 1.2.63 -
 xvfb-run -a tools/smoke-test-flatpak.sh dist/SmartRSS-1.2.63-x86_64.flatpak
@@ -76,9 +79,10 @@ a working remote; do not prune that ref away. If Pages approaches the
 Network (sync/AI APIs) · Wayland + X11 fallback · PulseAudio (TTS/podcast
 audio) · GPU `dri` (Flutter rendering, media decoding) · StatusNotifier
 tray (`--talk-name=org.kde.StatusNotifierWatcher`,
-`--own-name=org.freedesktop.StatusNotifierItem-2-1`; sandbox PID is 2).
-File open/save goes through the portals. No home directory access by
-default.
+`--own-name=org.kde.StatusNotifierItem-2-1`; sandbox PID is 2) ·
+Notifications (`org.freedesktop.Notifications`) · Secret Service
+(`org.freedesktop.secrets`). File open/save goes through the portals.
+No home directory access by default.
 
 ## Data migration
 
