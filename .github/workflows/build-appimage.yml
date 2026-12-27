@@ -55,6 +55,7 @@ jobs:
           # revision on forced rebuilds); trust it verbatim.
           upstream_tag="$INPUT_TAG"
           release_tag="$INPUT_RELEASE_TAG"
+          version="${upstream_tag#v}"
           if [ -z "$upstream_tag" ] || [ -z "$release_tag" ]; then
             echo "::error::workflow_call inputs tag/release_tag are required"
             exit 1
@@ -62,7 +63,7 @@ jobs:
 
           {
             echo "upstream_tag=$upstream_tag"
-            echo "version=$upstream_tag"
+            echo "version=$version"
             echo "release_tag=$release_tag"
             echo "should_build=true"
           } >> "$GITHUB_OUTPUT"
@@ -72,9 +73,14 @@ jobs:
     name: Build AppImage
     needs: context
     if: needs.context.outputs.should_build == 'true'
-    # Build on the oldest supported Ubuntu so the bundled ldd closure
-    # stays compatible with the glibc >= 2.34 floor (see build script).
-    runs-on: ubuntu-22.04
+    # Build on Ubuntu 26.04: upstream's bundled WebKit needs recent
+    # library SONAMEs/symbols (ICU 78, libxml2 .16, libavif16,
+    # GStreamer >= 1.26) that 24.04 does not ship; the remaining few
+    # (libjpeg .62, libjxl .0.13) are built from pinned sources by the
+    # build script when the host lacks them. Runtime floor is glibc
+    # 2.43 (upstream's WebKit requires GLIBC_2.42/2.43 from the host
+    # libc; see the smoke-2604 job).
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     steps:
@@ -86,9 +92,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            binutils desktop-file-utils appstream imagemagick jq \
-            libayatana-appindicator3-1 libdbusmenu-glib4 libegl1 libgles2 libgl1 \
-            libgtk-3-0 libjson-glib-1.0-0 libpulse0 squashfs-tools unzip \
+            binutils desktop-file-utils appstream imagemagick jq libpng-dev nasm zlib1g-dev \
+            libegl1 libgles2 libgl1 \
+            cmake ninja-build libavif16 libenchant-2-2 libicu78 libxml2-16 libgstreamer-gl1.0-0 libgstreamer-plugins-base1.0-0 libgstreamer1.0-0 libharfbuzz-icu0 libhyphen0 libgtk-3-0 libinput10 libjson-glib-1.0-0 libpulse0 libsecret-1-0 libsoup-3.0-0 libwayland-server0 squashfs-tools unzip \
             x11-utils xvfb zsync
 
       - name: Build AppImage
@@ -102,13 +108,12 @@ jobs:
           appimage="$(ls dist/SmartRSS-*-x86_64.AppImage)"
           upd_info="$(jq -r .upd_info dist/build-info.json)"
           node tools/assert-appimage.mjs "$appimage" "$upd_info"
-          appstreamcli validate --no-net dist/com.vinsonguo.flutter_rss_reader.metainfo.xml
+          appstreamcli validate --no-net dist/io.github.vinsonguo.SmartRSS.metainfo.xml
 
-      - name: Smoke test on the build runner
-        run: |
-          set -euo pipefail
-          appimage="$(ls dist/SmartRSS-*-x86_64.AppImage)"
-          xvfb-run -a tools/smoke-test-appimage.sh "$appimage"
+      # No smoke test on the build runner: upstream's bundled
+      # libWPEWebKit requires GLIBC_2.42/2.43 symbols, which Ubuntu
+      # 24.04 (glibc 2.39) cannot provide. The smoke-2604 job below
+      # (Ubuntu 26.04, glibc 2.43) is the launch gate.
 
       - name: Pack artifact
         run: tar -cf appimage-dist.tar dist
@@ -119,10 +124,15 @@ jobs:
           path: appimage-dist.tar
           if-no-files-found: error
 
-  smoke-2204:
-    name: Smoke test (Ubuntu 22.04)
+  smoke-2604:
+    name: Smoke test (Ubuntu 26.04, glibc 2.43)
     needs: build
-    runs-on: ubuntu-22.04
+    # Ubuntu 26.04 ships glibc 2.43 — the oldest GitHub runner that can
+    # load upstream's bundled libWPEWebKit at all (it requires
+    # GLIBC_2.42/2.43). This job is the AppImage's runtime floor and
+    # launch gate; no system GTK stack is installed beyond Mesa (the
+    # EGL vendor driver is host-provided on real desktops).
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     steps:
@@ -135,9 +145,6 @@ jobs:
           name: appimage-dist
 
       - name: Install smoke-test tools
-        # No system GTK stack: the AppImage bundles its library closure.
-        # Mesa GL is installed because the EGL vendor driver (libEGL_mesa)
-        # is host-provided on any real desktop (see README requirements).
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -152,8 +159,8 @@ jobs:
 
   publish:
     name: Publish release
-    needs: [context, smoke-2204]
-    if: ${{ needs.smoke-2204.result == 'success' && (github.event_name == 'schedule' || inputs.publish) }}
+    needs: [context, smoke-2604]
+    if: ${{ needs.smoke-2604.result == 'success' && (github.event_name == 'schedule' || inputs.publish) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -180,7 +187,7 @@ jobs:
           {
             echo "## SmartRSS $VERSION (unofficial Linux AppImage)"
             echo
-            echo "Repackaged unchanged from the upstream [SmartRSS-Linux](https://github.com/VinsonGuo/SmartRSS-Linux) release \`$VERSION\` — \`bundle.zip\` SHA-256 \`$bundle_sha\` (see \`build-info.json\`)."
+            echo "Repackaged unchanged from the upstream [SmartRSS-Linux](https://github.com/VinsonGuo/SmartRSS-Linux) release \`$VERSION\` — \`SmartRSS-linux-x64.tar.gz\` SHA-256 \`$bundle_sha\` (see \`build-info.json\`)."
             echo
             echo "Install with Gear Lever for automatic delta updates, or run the AppImage directly. Verify with \`sha256sum -c SHA256SUMS\` and \`gh attestation verify\`."
           } > release-notes.md
@@ -203,7 +210,7 @@ jobs:
             dist/SmartRSS-*-x86_64.AppImage \
             dist/SmartRSS-*-x86_64.AppImage.zsync \
             dist/smartrss.png \
-            dist/com.vinsonguo.flutter_rss_reader.metainfo.xml \
+            dist/io.github.vinsonguo.SmartRSS.metainfo.xml \
             dist/SHA256SUMS \
             --clobber
 
@@ -232,12 +239,15 @@ jobs:
 
   report-failure:
     name: Report build failure
-    needs: [context, build, smoke-2204, publish]
-    if: ${{ always() && github.event_name == 'schedule' && (needs.build.result == 'failure' || needs.smoke-2204.result == 'failure' || needs.publish.result == 'failure') }}
+    needs: [context, build, smoke-2604, publish]
+    if: ${{ always() && github.event_name == 'schedule' && (needs.build.result == 'failure' || needs.smoke-2604.result == 'failure' || needs.publish.result == 'failure') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       issues: write
+    env:
+      # No checkout in this job; GH_REPO lets gh find the repository.
+      GH_REPO: ${{ github.repository }}
     steps:
       - name: Open or update the build-failure issue
         env:
@@ -266,6 +276,8 @@ jobs:
     permissions:
       contents: read
       issues: write
+    env:
+      GH_REPO: ${{ github.repository }}
     steps:
       - name: Close build-failure issues for this version
         env:

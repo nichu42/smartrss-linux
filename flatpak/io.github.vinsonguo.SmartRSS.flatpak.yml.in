@@ -1,0 +1,193 @@
+# SPDX-License-Identifier: MIT
+#
+# Flatpak manifest template for SmartRSS. Rendered by tools/build-flatpak.sh
+# with the upstream bundle URL/SHA-256 and the resolved Freedesktop runtime;
+# the rendered manifest is not committed.
+#
+# The app-id is the upstream GtkApplication id baked into the binary
+# (io.github.vinsonguo.SmartRSS since upstream v1.2.63; earlier releases used
+# com.vinsonguo.flutter_rss_reader). It is also the desktop-entry basename,
+# which is what makes the Wayland window icon/dock grouping work. It must
+# match the packaged binary's id.
+
+id: io.github.vinsonguo.SmartRSS
+runtime: org.freedesktop.Platform
+runtime-version: '@RUNTIME_VERSION@'
+sdk: org.freedesktop.Sdk
+command: smartrss-flatpak
+separate-locales: false
+
+finish-args:
+  # Feed sync and AI provider API calls.
+  - --share=network
+  # Wayland (native), X11 fallback, shared memory and audio for TTS/podcasts.
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  # GPU rendering (Flutter Impeller/OpenGL) and hardware media decoding.
+  - --device=dri
+  # System tray: upstream's cnativeapi speaks StatusNotifier directly
+  # over D-Bus (no libayatana/libdbusmenu link since v1.2.63). The
+  # sandbox PID is 2, so the owned item name is fixed.
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --own-name=org.freedesktop.StatusNotifierItem-2-1
+
+modules:
+  # libmtdev + libevdev + libinput: the upstream bundle's libWPEWebKit
+  # (needed by the in-app WebView) links libinput.so.10, which no
+  # Freedesktop runtime ships. Build the chain from source; libinput's
+  # optional libwacom/debug-gui/tests are disabled (mtdev is a mandatory
+  # libinput dependency, and its release tarballs are no longer hosted —
+  # pin the git HEAD of the 1.1.6 tree instead).
+  - name: libmtdev
+    buildsystem: simple
+    build-commands:
+      - autoreconf -fi
+      - ./configure --prefix=/app --disable-static
+      - make -j$FLATPAK_BUILDER_MAKE_JOBS
+      - make install
+    sources:
+      - type: git
+        url: https://gitlab.freedesktop.org/whot/mtdev.git
+        commit: 2ed588eccf83728452ce0fc30770e637a7c1374f
+
+  - name: libevdev
+    buildsystem: meson
+    config-opts:
+      # Pin lib/ (meson otherwise picks lib64/, whose pkgconfig dir the
+      # libinput module does not search).
+      - -Dlibdir=lib
+      - -Dtests=disabled
+      - -Ddocumentation=disabled
+      - -Dtools=disabled
+    sources:
+      - type: archive
+        url: https://gitlab.freedesktop.org/libevdev/libevdev/-/archive/libevdev-1.14.0/libevdev-libevdev-1.14.0.tar.gz
+        sha256: 14901e22b3acf2e5298a7d043b30dc66a88253be3b6e32cef026e4b4eddad406
+
+  - name: libinput
+    buildsystem: meson
+    config-opts:
+      - -Dlibdir=lib
+      - -Dlibwacom=false
+      - -Dtests=false
+      - -Ddebug-gui=false
+      - -Ddocumentation=false
+    sources:
+      - type: archive
+        url: https://gitlab.freedesktop.org/libinput/libinput/-/archive/1.28.0/libinput-1.28.0.tar.gz
+        sha256: d4719ff614835b305f9649899c5c2966f47e9295fa1b3925787d00171f869c21
+
+  # libjxl: the bundled libWPEWebKit needs libjxl.so.0.13, but the
+  # Freedesktop runtime ships 0.12 (libjxl bumps SONAME per minor).
+  # System highway/brotli/lcms2 come from the SDK; submodules are needed
+  # for the remaining third_party trees.
+  - name: libjxl
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_INSTALL_LIBDIR=lib
+      - -DBUILD_TESTING=OFF
+      - -DJPEGXL_ENABLE_TOOLS=OFF
+      - -DJPEGXL_ENABLE_MANPAGES=OFF
+      - -DJPEGXL_ENABLE_DOXYGEN=OFF
+      - -DJPEGXL_ENABLE_EXAMPLES=OFF
+      - -DJPEGXL_ENABLE_BENCHMARK=OFF
+      - -DJPEGXL_ENABLE_SJPEG=OFF
+      - -DJPEGXL_ENABLE_OPENEXR=OFF
+      - -DJPEGXL_ENABLE_JNI=OFF
+      - -DJPEGXL_FORCE_SYSTEM_HWY=ON
+      - -DJPEGXL_FORCE_SYSTEM_BROTLI=ON
+      - -DJPEGXL_FORCE_SYSTEM_LCMS2=ON
+    sources:
+      - type: git
+        url: https://github.com/libjxl/libjxl.git
+        commit: 5a7da83447212fe4900fc29ce97430b881caa67e
+        submodules: true
+
+  # libenchant: also linked by the bundled libWPEWebKit and absent from
+  # the Freedesktop runtime. Built without spell-check backends (none are
+  # in the SDK; the app then simply has no dictionaries, as before).
+  - name: libenchant
+    buildsystem: simple
+    # Explicit commands: with zero providers built, enchant's
+    # install-data-hook cds into $prefix/lib/enchant-2, which nothing
+    # created — pre-create it.
+    build-commands:
+      - mkdir -p /app/lib/enchant-2
+      - ./configure --prefix=/app --disable-static --with-hunspell=no --with-nuspell=no --with-aspell=no --with-hspell=no --with-voikko=no
+      - make -j$FLATPAK_BUILDER_MAKE_JOBS
+      - make install
+    sources:
+      - type: archive
+        url: https://github.com/AbiWord/enchant/releases/download/v2.8.22/enchant-2.8.22.tar.gz
+        sha256: f3e79415f72d9a164093fda774f38744549ce7ce8203e644e3034d858204b32d
+
+  - name: smartrss
+    buildsystem: simple
+    build-commands:
+      # Clean up build-only files: the libinput chain's headers/pkgconfig/
+      # tool binaries (and libenchant's).
+      - rm -rf /app/bin/libinput /app/bin/mtdev-test /app/bin/enchant-2 /app/bin/enchant-lsmod-2 /app/include/libinput.h /app/include/libevdev-1.0 /app/include/mtdev.h /app/include/mtdev-mapping.h /app/include/mtdev-plumbing.h /app/lib/pkgconfig/libinput.pc /app/lib/pkgconfig/libevdev.pc /app/lib/pkgconfig/mtdev.pc /app/include/enchant-2 /app/lib/pkgconfig/enchant-2.pc
+
+      # Install the upstream bundle verbatim under /app/smartrss. The binary
+      # resolves lib/ and data/flutter_assets/ relative to its own path.
+      # The tarball ships ./smartrss, ./lib/, ./data/ at its root (plus,
+      # in some builds, an upstream ./share/ tree and macOS ._* files,
+      # which are dropped: this package ships its own metadata below).
+      - install -d /app/smartrss
+      - cp -a ./smartrss ./lib ./data /app/smartrss/
+      - find /app/smartrss -name '._*' -delete
+      # SONAME symlinks the tarball lacks (libwpe-1.0.so.1 etc.; see
+      # fix_lib_soname_symlinks in tools/common.sh for the host-side twin).
+      - |
+        for f in /app/smartrss/lib/lib*.so.*.*.*; do
+          [ -e "$f" ] || continue
+          link="${f%.*.*}"
+          if [ "$f" != "$link" ] && [ ! -e "$link" ]; then
+            ln -s "$(basename "$f")" "$link" || true
+          fi
+        done
+      - chmod +x /app/smartrss/smartrss
+      # The binary loads assets/images/icon.png relative to cwd; bridge the
+      # bundle layout (data/flutter_assets/assets/) like the AppImage does.
+      - ln -s data/flutter_assets/assets /app/smartrss/assets
+
+      # Entry point, desktop entry, metainfo, icons.
+      - install -Dm755 packaging/smartrss-flatpak.sh /app/bin/smartrss-flatpak
+      - install -Dm644 metadata/io.github.vinsonguo.SmartRSS.desktop /app/share/applications/io.github.vinsonguo.SmartRSS.desktop
+      - install -Dm644 metadata/io.github.vinsonguo.SmartRSS.metainfo.xml /app/share/metainfo/io.github.vinsonguo.SmartRSS.metainfo.xml
+      - install -Dm644 packaging/icons/hicolor/512x512/apps/io.github.vinsonguo.SmartRSS.png /app/share/icons/hicolor/512x512/apps/io.github.vinsonguo.SmartRSS.png
+      - install -Dm644 packaging/icons/hicolor/256x256/apps/io.github.vinsonguo.SmartRSS.png /app/share/icons/hicolor/256x256/apps/io.github.vinsonguo.SmartRSS.png
+      - install -Dm644 packaging/icons/hicolor/128x128/apps/io.github.vinsonguo.SmartRSS.png /app/share/icons/hicolor/128x128/apps/io.github.vinsonguo.SmartRSS.png
+      - install -Dm644 packaging/icons/hicolor/64x64/apps/io.github.vinsonguo.SmartRSS.png /app/share/icons/hicolor/64x64/apps/io.github.vinsonguo.SmartRSS.png
+      - install -Dm644 packaging/icons/hicolor/48x48/apps/io.github.vinsonguo.SmartRSS.png /app/share/icons/hicolor/48x48/apps/io.github.vinsonguo.SmartRSS.png
+      - install -Dm644 packaging/icons/hicolor/32x32/apps/io.github.vinsonguo.SmartRSS.png /app/share/icons/hicolor/32x32/apps/io.github.vinsonguo.SmartRSS.png
+
+      # Attribution travels with the app: redistribution notice in the
+      # standard Flatpak license location and next to the binary.
+      - install -Dm644 NOTICE /app/share/licenses/io.github.vinsonguo.SmartRSS/NOTICE
+      - install -Dm644 NOTICE /app/smartrss/NOTICE
+
+      # NOTE: tools/assert-flatpak.mjs validates this tree on the host after
+      # flatpak-builder finishes (the Freedesktop SDK ships no Node.js).
+
+    sources:
+      # Packaging payload staged by tools/build-flatpak.sh next to the
+      # rendered manifest (../packaging, ../metadata, ../NOTICE relative to
+      # the manifest file).
+      - type: dir
+        path: ../packaging
+        dest: packaging
+      - type: dir
+        path: ../metadata
+        dest: metadata
+      - type: file
+        path: ../NOTICE
+
+      # The upstream prebuilt bundle for this exact release tag, pinned by
+      # the SHA-256 recorded in build-info.json.
+      - type: archive
+        url: '@BUNDLE_URL@'
+        sha256: '@BUNDLE_SHA256@'
+        strip-components: 0

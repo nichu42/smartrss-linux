@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 #
 # Build the SmartRSS AppImage by repackaging the upstream prebuilt Flutter
-# bundle (release asset bundle.zip) unchanged into an AppDir.
+# bundle (release asset SmartRSS-linux-x64.tar.gz) unchanged into an AppDir.
 #
 # Layout (mirrors the bundle so the binary's $ORIGIN/lib RUNPATH and its
 # data/flutter_assets/ resolution keep working):
@@ -20,8 +20,11 @@
 #        APPIMAGETOOL (path to a local appimagetool AppImage),
 #        RELEASE_DATE (default today, UTC)
 #
-# Requires: curl, unzip, node, readelf (binutils), zsyncmake (zsync package),
+# Requires: curl, tar, node, readelf (binutils), zsyncmake (zsync package),
 # ImageMagick only for tools/make-icons.sh (icons are committed).
+# cmake/ninja/git/autoconf/nasm additionally, only on hosts lacking the
+# pinned SONAMEs (ICU 78, libxml2 .16, libjpeg .62, libjxl .0.13); the
+# script then builds those libraries from pinned sources.
 
 set -euo pipefail
 
@@ -32,12 +35,12 @@ source "$ROOT/tools/common.sh"
 TAG="${1:-${UPSTREAM_TAG:-}}"
 [ -n "$TAG" ] || TAG="$(resolve_upstream_tag)"
 [ -n "$TAG" ] || { echo "build-appimage: could not resolve upstream tag" >&2; exit 1; }
-VERSION="$TAG"
+VERSION="$(version_from_tag "$TAG")"
 RELEASE_DATE="${RELEASE_DATE:-$(date -u +%F)}"
 OUT_DIR="${OUT_DIR:-$ROOT/dist}"
 WORK_DIR="${WORK_DIR:-$ROOT/build/appimage-work}"
 
-for cmd in curl unzip node readelf sha256sum; do
+for cmd in curl tar node readelf sha256sum; do
   command -v "$cmd" >/dev/null 2>&1 || { echo "build-appimage: missing command: $cmd" >&2; exit 1; }
 done
 command -v zsyncmake >/dev/null 2>&1 || { echo "build-appimage: missing command: zsyncmake (install zsync)" >&2; exit 1; }
@@ -48,29 +51,151 @@ APPDIR="$WORK_DIR/AppDir"
 mkdir -p "$APPDIR"
 
 echo "build-appimage: upstream tag $TAG"
-download_bundle "$TAG" "$WORK_DIR/bundle.zip"
-BUNDLE_SHA256="$(sha256sum "$WORK_DIR/bundle.zip" | awk '{print $1}')"
-echo "build-appimage: bundle.zip sha256 $BUNDLE_SHA256"
+download_asset "$TAG" "$WORK_DIR/bundle.tar.gz"
+BUNDLE_SHA256="$(sha256sum "$WORK_DIR/bundle.tar.gz" | awk '{print $1}')"
+echo "build-appimage: ${UPSTREAM_ASSET_NAME} sha256 $BUNDLE_SHA256"
 
-unzip -q "$WORK_DIR/bundle.zip" -d "$WORK_DIR/unpacked"
-[ -f "$WORK_DIR/unpacked/bundle/smartrss" ] || { echo "build-appimage: unexpected bundle layout" >&2; exit 1; }
-cp -a "$WORK_DIR/unpacked/bundle/." "$APPDIR/"
+mkdir -p "$WORK_DIR/unpacked"
+tar -xzf "$WORK_DIR/bundle.tar.gz" -C "$WORK_DIR/unpacked"
+[ -f "$WORK_DIR/unpacked/smartrss" ] || { echo "build-appimage: unexpected bundle layout" >&2; exit 1; }
+# Drop macOS AppleDouble files and any upstream share/ tree (some upstream
+# tarballs ship ./share/{applications,metainfo,icons} with a relative Exec;
+# the AppDir gets this fork's metadata under usr/share/ below).
+find "$WORK_DIR/unpacked" -name '._*' -delete
+rm -rf "$WORK_DIR/unpacked/share"
+cp -a "$WORK_DIR/unpacked/." "$APPDIR/"
+# Before the ldd closure scan below: make DT_NEEDED sonames resolvable.
+fix_lib_soname_symlinks "$APPDIR/lib"
 chmod +x "$APPDIR/smartrss"
+
+# The bundled libWPEWebKit hard-links bleeding-edge SONAMEs that even
+# Ubuntu 24.04 does not ship (ICU 78, libxml2 .16, libjpeg .62,
+# libjxl .0.13). When the host cannot provide one, build the pinned
+# release from source into $WORK_DIR and let the closure scan below
+# bundle it (plus its deps). Hosts that already provide a library skip
+# its build. EXTRA_LIB_DIRS is the colon-separated search path the
+# scan adds after $APPDIR/lib.
+EXTRA_LIB_DIRS=""
+host_ldcache="$(ldconfig -p 2>/dev/null || true)"
+add_extra_lib_dir() {
+  EXTRA_LIB_DIRS="${EXTRA_LIB_DIRS:+$EXTRA_LIB_DIRS:}$1"
+}
+require_cmds() {
+  local lib="$1"; shift
+  local cmd
+  for cmd in "$@"; do
+    command -v "$cmd" >/dev/null 2>&1 || { echo "build-appimage: missing command: $cmd (needed to build $lib, absent on this host)" >&2; exit 1; }
+  done
+}
+
+if [ ! -e "$APPDIR/lib/libicuuc.so.78" ] \
+  && ! grep -q 'libicuuc\.so\.78' <<<"$host_ldcache"; then
+  echo "build-appimage: building ICU 78.1 from source (host lacks libicuuc.so.78)"
+  curl -fsSL --proto '=https' --tlsv1.2 -o "$WORK_DIR/icu.tar.gz" \
+    "https://github.com/unicode-org/icu/releases/download/release-78.1/icu4c-78.1-sources.tgz"
+  echo "6217f58ca39b23127605cfc6c7e0d3475fe4b0d63157011383d716cb41617886  $WORK_DIR/icu.tar.gz" | sha256sum -c - >/dev/null
+  tar -xzf "$WORK_DIR/icu.tar.gz" -C "$WORK_DIR"
+  (
+    cd "$WORK_DIR/icu/source"
+    ./configure --prefix="$WORK_DIR/icu-install" --disable-tests --disable-samples
+    make -j"$(nproc)"
+    make install
+  )
+  add_extra_lib_dir "$WORK_DIR/icu-install/lib"
+fi
+
+if [ ! -e "$APPDIR/lib/libxml2.so.16" ] \
+  && ! grep -q 'libxml2\.so\.16' <<<"$host_ldcache"; then
+  echo "build-appimage: building libxml2 2.14.6 from source (host lacks libxml2.so.16)"
+  curl -fsSL --proto '=https' --tlsv1.2 -o "$WORK_DIR/libxml2.tar.xz" \
+    "https://download.gnome.org/sources/libxml2/2.14/libxml2-2.14.6.tar.xz"
+  echo "7ce458a0affeb83f0b55f1f4f9e0e55735dbfc1a9de124ee86fb4a66b597203a  $WORK_DIR/libxml2.tar.xz" | sha256sum -c - >/dev/null
+  tar -xJf "$WORK_DIR/libxml2.tar.xz" -C "$WORK_DIR"
+  (
+    cd "$WORK_DIR/libxml2-2.14.6"
+    ./configure --prefix="$WORK_DIR/libxml2-install" --disable-static \
+      --without-icu --without-python --without-readline --without-lzma
+    make -j"$(nproc)"
+    make install
+  )
+  add_extra_lib_dir "$WORK_DIR/libxml2-install/lib"
+fi
+
+if [ ! -e "$APPDIR/lib/libjpeg.so.62" ] \
+  && ! grep -q 'libjpeg\.so\.62' <<<"$host_ldcache"; then
+  require_cmds "mozjpeg (libjpeg.so.62)" cmake ninja git nasm
+  echo "build-appimage: building mozjpeg 4.1.1 from source (host lacks libjpeg.so.62)"
+  git clone --depth 1 --branch "v4.1.1" --recurse-submodules --shallow-submodules \
+    https://github.com/mozilla/mozjpeg.git "$WORK_DIR/mozjpeg-src"
+  [ "$(git -C "$WORK_DIR/mozjpeg-src" rev-parse HEAD)" = "a2d2907ff023227e80c1e4efa809812410275a12" ] \
+    || { echo "build-appimage: mozjpeg checkout is not at the pinned v4.1.1 commit" >&2; exit 1; }
+  cmake -S "$WORK_DIR/mozjpeg-src" -B "$WORK_DIR/mozjpeg-build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX="$WORK_DIR/mozjpeg-install" \
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+    -DCMAKE_INSTALL_LIBDIR="$WORK_DIR/mozjpeg-install/lib" \
+    -DENABLE_SHARED=ON -DENABLE_STATIC=OFF -DWITH_TURBOJPEG=OFF -DWITH_JAVA=OFF
+  cmake --build "$WORK_DIR/mozjpeg-build" -j"$(nproc)"
+  cmake --install "$WORK_DIR/mozjpeg-build"
+  # mozjpeg historically installs to lib64/ despite CMAKE_INSTALL_LIBDIR;
+  # register whichever directories exist.
+  for sub in lib lib64; do
+    [ -d "$WORK_DIR/mozjpeg-install/$sub" ] && add_extra_lib_dir "$WORK_DIR/mozjpeg-install/$sub"
+  done
+fi
+
+if [ ! -e "$APPDIR/lib/libjxl.so.0.13" ] \
+  && ! grep -q 'libjxl\.so\.0\.13' <<<"$host_ldcache"; then
+  require_cmds "libjxl 0.13" cmake ninja git
+  echo "build-appimage: building libjxl v0.13.0 from source (host lacks libjxl.so.0.13)"
+  git clone --depth 1 --branch "v0.13.0" --recurse-submodules --shallow-submodules \
+    https://github.com/libjxl/libjxl.git "$WORK_DIR/libjxl-src"
+  [ "$(git -C "$WORK_DIR/libjxl-src" rev-parse HEAD)" = "5a7da83447212fe4900fc29ce97430b881caa67e" ] \
+    || { echo "build-appimage: libjxl checkout is not at the pinned v0.13.0 commit" >&2; exit 1; }
+  cmake -S "$WORK_DIR/libjxl-src" -B "$WORK_DIR/libjxl-build" -G Ninja \
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX="$WORK_DIR/libjxl-install" \
+    -DCMAKE_INSTALL_LIBDIR=lib \
+    -DBUILD_TESTING=OFF \
+    -DJPEGXL_ENABLE_TOOLS=OFF \
+    -DJPEGXL_ENABLE_MANPAGES=OFF \
+    -DJPEGXL_ENABLE_DOXYGEN=OFF \
+    -DJPEGXL_ENABLE_EXAMPLES=OFF \
+    -DJPEGXL_ENABLE_BENCHMARK=OFF \
+    -DJPEGXL_ENABLE_SJPEG=OFF \
+    -DJPEGXL_ENABLE_OPENEXR=OFF \
+    -DJPEGXL_ENABLE_JNI=OFF
+  cmake --build "$WORK_DIR/libjxl-build" -j"$(nproc)"
+  cmake --install "$WORK_DIR/libjxl-build"
+  add_extra_lib_dir "$WORK_DIR/libjxl-install/lib"
+fi
 
 # Bundle the runtime library closure from the build host into lib/
 # (everything ldd resolves for the binary and its plugins, except the
-# glibc core set). CI builds on ubuntu-22.04, so bundled libraries stay
-# compatible with the documented glibc >= 2.34 floor. Libraries already
+# glibc core set). CI builds on ubuntu-26.04; the runtime floor is
+# glibc >= 2.43, set by upstream's bundled WebKit requiring
+# GLIBC_2.42/2.43 symbols from the host libc. Libraries already
 # shipped in the upstream bundle take precedence and are never replaced.
 # dlopen'ed GObject modules (pango/gdk-pixbuf loaders, IM modules) are not
 # part of the ldd closure and remain host-provided.
 BLACKLIST=" ld-linux-x86-64.so.2 libc.so.6 libm.so.6 libdl.so.2 libpthread.so.0 libstdc++.so.6 libgcc_s.so.1 "
 DEP_PATHS="$(mktemp)"
-trap 'rm -f "$DEP_PATHS"' EXIT
+DEP_MISSING="$(mktemp)"
+trap 'rm -f "$DEP_PATHS" "$DEP_MISSING"' EXIT
 while IFS= read -r elf; do
-  LD_LIBRARY_PATH="$APPDIR/lib" ldd "$elf" 2>/dev/null \
-    | awk '/=> \// {print $3}' >> "$DEP_PATHS" || true
+  ldd_out="$(LD_LIBRARY_PATH="$APPDIR/lib${EXTRA_LIB_DIRS:+:$EXTRA_LIB_DIRS}" ldd "$elf" 2>/dev/null || true)"
+  printf '%s\n' "$ldd_out" | awk '/=> \// {print $3}' >> "$DEP_PATHS"
+  # Unresolved on the build host means unresolved on minimal desktops
+  # too (the smoke job has no system stack). Fail here with the
+  # full list instead of one smoke failure per missing library.
+  printf '%s\n' "$ldd_out" | awk '/=> not found/ {print $1}' >> "$DEP_MISSING"
 done < <(find "$APPDIR/lib" "$APPDIR/smartrss" -type f 2>/dev/null | sort -u)
+if [ -s "$DEP_MISSING" ]; then
+  echo "build-appimage: libraries not resolved on this host (install their -dev/runtime packages):" >&2
+  sort -u "$DEP_MISSING" >&2
+  exit 1
+fi
 BUNDLED_COUNT=0
 while IFS= read -r path; do
   if [ -z "$path" ] || [ ! -e "$path" ]; then
@@ -83,9 +208,10 @@ while IFS= read -r path; do
   BUNDLED_COUNT=$((BUNDLED_COUNT + 1))
 done < <(sort -u "$DEP_PATHS")
 echo "build-appimage: bundled $BUNDLED_COUNT host libraries into lib/"
-for lib in libayatana-appindicator3.so.1 libdbusmenu-glib.so.4 libpulse.so.0; do
-  [ -e "$APPDIR/lib/$lib" ] || echo "build-appimage: WARNING: $lib was not bundled (missing on build host?)" >&2
-done
+# Host copies may have landed under versioned names only; ensure every
+# SONAME a bundled ELF needs has a file/symlink in lib/.
+fix_lib_soname_symlinks "$APPDIR/lib"
+[ -e "$APPDIR/lib/libpulse.so.0" ] || echo "build-appimage: WARNING: libpulse.so.0 was not bundled (missing on build host?)" >&2
 
 # dlopen'ed at runtime by the Flutter engine (not in any DT_NEEDED closure):
 # EGL/GLES/GL dispatch libraries. Their DRI driver modules remain
@@ -176,6 +302,7 @@ cat > "$OUT_DIR/build-info.json" <<EOF
   "packaging_repo": "${PACKAGING_REPO}",
   "upstream_repo": "${UPSTREAM_REPO}",
   "upstream_tag": "${TAG}",
+  "upstream_asset": "${UPSTREAM_ASSET_NAME}",
   "upstream_bundle_sha256": "${BUNDLE_SHA256}",
   "version": "${VERSION}",
   "release_date": "${RELEASE_DATE}",

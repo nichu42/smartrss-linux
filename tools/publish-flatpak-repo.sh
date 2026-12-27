@@ -12,7 +12,9 @@
 # A key-id of "-" creates an unsigned repository for local testing.
 # Production publishing must pass a real key and is restricted to the
 # publish job in CI (the build job never sees the signing key).
-# Env: FLATPAK_REPO_URL, FLATPAK_RUNTIME_REPO (assembled into the bundle).
+# Env: FLATPAK_REPO_URL, FLATPAK_RUNTIME_REPO (assembled into the bundle),
+# LEGACY_FLATPAK_BUNDLE (optional path to a frozen bundle under the old
+# app-id, imported so its ref stays served for existing installs).
 
 set -euo pipefail
 
@@ -47,6 +49,10 @@ if [ "$KEY_ID" != "-" ]; then
 fi
 
 flatpak build-export "${sign_args[@]}" "$REPO_DIR" "$BUILD_DIR" stable
+if [ -n "${LEGACY_FLATPAK_BUNDLE:-}" ]; then
+  echo "publish-flatpak-repo: importing legacy bundle $LEGACY_FLATPAK_BUNDLE"
+  flatpak build-import-bundle "${sign_args[@]}" "$REPO_DIR" "$LEGACY_FLATPAK_BUNDLE"
+fi
 flatpak build-update-repo "${sign_args[@]}" \
   --generate-static-deltas --prune --prune-depth=2 "$REPO_DIR"
 

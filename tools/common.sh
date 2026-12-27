@@ -6,7 +6,7 @@
 # Source this file; do not execute it. (SC2034: constants are used by the
 # sourcing scripts, not here.)
 
-APP_ID="com.vinsonguo.flutter_rss_reader"
+APP_ID="io.github.vinsonguo.SmartRSS"
 APP_NAME="SmartRSS"
 UPSTREAM_REPO="${UPSTREAM_REPO:-VinsonGuo/SmartRSS-Linux}"
 # Repository that publishes the repackaged artifacts. The Gear Lever update
@@ -26,7 +26,8 @@ APPIMAGETOOL_SHA256="${APPIMAGETOOL_SHA256:-b90f4a8b18967545fda78a445b27680a1642
 # (tools/generate-icons.sh); the committed set in packaging/icons/ is only
 # a fallback for build hosts without ImageMagick.
 
-# Print the latest upstream release tag (plain version number, e.g. 1.2.44).
+# Print the latest upstream release tag exactly as published (e.g. v1.2.63;
+# pre-1.2.63 tags had no "v" prefix). Use version_from_tag for artifact names.
 # Authenticate when GH_TOKEN/GITHUB_TOKEN is in the environment (CI sets
 # GH_TOKEN): unauthenticated API requests share a 60/hr per-IP limit and
 # intermittently 403 on shared runner IPs.
@@ -41,13 +42,47 @@ resolve_upstream_tag() {
     | sed -n 's/.*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1
 }
 
-upstream_bundle_url() {
-  echo "https://github.com/${UPSTREAM_REPO}/releases/download/$1/bundle.zip"
+# Plain version number for a tag: v1.2.63 -> 1.2.63 (no-op without "v").
+version_from_tag() {
+  printf '%s' "${1#v}"
 }
 
-# Download the upstream bundle for a tag into $1 (file path) and print nothing.
-download_bundle() {
+# Release asset carrying the prebuilt Linux bundle since v1.2.63 (the old
+# bundle.zip asset was removed upstream). Layout: ./smartrss, ./lib/, ./data/.
+UPSTREAM_ASSET_NAME="SmartRSS-linux-x64.tar.gz"
+
+upstream_asset_url() {
+  echo "https://github.com/${UPSTREAM_REPO}/releases/download/$1/${UPSTREAM_ASSET_NAME}"
+}
+
+# Download the upstream bundle tarball for a tag into $2 (file path).
+download_asset() {
   local tag="$1" dest="$2"
-  curl -fsSL --proto '=https' --tlsv1.2 -o "$dest" "$(upstream_bundle_url "$tag")"
+  curl -fsSL --proto '=https' --tlsv1.2 -o "$dest" "$(upstream_asset_url "$tag")"
+}
+
+# Create SONAME symlinks for versioned libraries that ship without them.
+# The upstream tarball has libwpe-1.0.so.1.9.6 and
+# libWPEWebKit-2.0.so.1.11.7 but no libwpe-1.0.so.1 /
+# libWPEWebKit-2.0.so.1, which DT_NEEDED asks for (the old bundle.zip
+# carried the symlinks; tarballs built on macOS lost them).
+fix_lib_soname_symlinks() {
+  local dir="$1" f base soname link
+  for f in "$dir"/*.so.*.*.*; do
+    [ -e "$f" ] || continue
+    soname=""
+    if command -v readelf >/dev/null 2>&1; then
+      soname="$(readelf -d "$f" 2>/dev/null \
+        | awk '/SONAME/ {gsub(/[\[\]]/, "", $NF); print $NF; exit}')"
+    fi
+    if [ -z "$soname" ]; then
+      base="$(basename -- "$f")"
+      soname="${base%.*.*}"
+    fi
+    link="$dir/$soname"
+    if [ "$f" != "$link" ] && [ ! -e "$link" ]; then
+      ln -s "$(basename -- "$f")" "$link"
+    fi
+  done
 }
 

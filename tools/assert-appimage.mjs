@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const APP_ID = 'com.vinsonguo.flutter_rss_reader';
+const APP_ID = 'io.github.vinsonguo.SmartRSS';
 const [appimageArg, expectedUpdInfo] = process.argv.slice(2);
 const appimage = appimageArg ? path.resolve(appimageArg) : appimageArg;
 if (!appimage) {
@@ -68,14 +68,51 @@ check(
 check(isExec('AppRun'), 'AppRun is executable');
 check(isExec('smartrss'), 'smartrss binary is executable');
 check(fs.existsSync(path.join(root, 'lib/libflutter_linux_gtk.so')), 'Flutter engine library present');
-check(
-  fs.existsSync(path.join(root, 'lib/libayatana-appindicator3.so.1')),
-  'libayatana-appindicator3 bundled (tray plugin hard-links it)',
-);
-check(
-  fs.existsSync(path.join(root, 'lib/libdbusmenu-glib.so.4')),
-  'libdbusmenu-glib bundled (tray plugin hard-links it)',
-);
+// Tray libraries are only required if a bundled ELF hard-links them
+// (pre-1.2.63 tray_manager did; v1.2.63's cnativeapi tray speaks
+// StatusNotifier over D-Bus directly and needs neither).
+const neededLibs = new Set();
+{
+  const elfFiles = ['smartrss'];
+  try {
+    for (const entry of fs.readdirSync(path.join(root, 'lib'))) {
+      elfFiles.push(path.join('lib', entry));
+    }
+  } catch {
+    // lib/ missing is reported by the checks below.
+  }
+  for (const rel of elfFiles) {
+    try {
+      const out = execFileSync('readelf', ['-d', path.join(root, rel)], {encoding: 'utf8'});
+      for (const m of out.matchAll(/Shared library: \[([^\]]+)\]/g)) neededLibs.add(m[1]);
+    } catch {
+      // Non-ELF entries (symlinks resolve fine; anything else is ignored).
+    }
+  }
+}
+const conditionalLibs = [
+  'libayatana-appindicator3.so.1',
+  'libdbusmenu-glib.so.4',
+  'libsoup-3.0.so.0',
+  'libsecret-1.so.0',
+  'libinput.so.10',
+  'libenchant-2.so.2',
+  'libjxl.so.0.13',
+  'libicuuc.so.78',
+  'libicudata.so.78',
+  'libicui18n.so.78',
+  'libxml2.so.16',
+  'libjpeg.so.62',
+  'libavif.so.16',
+];
+for (const lib of conditionalLibs) {
+  check(
+    !neededLibs.has(lib) || fs.existsSync(path.join(root, `lib/${lib}`)),
+    neededLibs.has(lib)
+      ? `${lib} bundled (hard-linked by a bundled ELF)`
+      : `${lib} not needed by any bundled ELF`,
+  );
+}
 check(
   fs.existsSync(path.join(root, 'lib/libpulse.so.0')),
   'libpulse bundled (audio stack is not on minimal desktops)',

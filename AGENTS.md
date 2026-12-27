@@ -33,16 +33,21 @@ should still be flagged to the author when the upstream PR is sent.
 
 ## Invariants
 
-1. **The app-id is `com.vinsonguo.flutter_rss_reader` and must never
-   change.** It is the `GtkApplication` application-id baked into the
-   upstream binary. Desktop entry filename, `Icon=`, `StartupWMClass=`,
-   Flatpak id, metainfo id and hicolor icon names all derive from it; that
-   chain is what makes the Wayland window icon/dock grouping work. (This
-   deliberately differs from the Wire project's `io.github.nichu42.*`
-   pattern: GTK's app-id is immutable without patching the binary.)
-2. Build only from upstream **release assets** (`bundle.zip` of a tag),
-   pinned by SHA-256 into `build-info.json` and the Flatpak manifest.
-   Never build from a loose checkout.
+1. **The app-id is `io.github.vinsonguo.SmartRSS` and must match the
+   `GtkApplication` application-id baked into the packaged binary.**
+   Upstream changed it in v1.2.63 (was `com.vinsonguo.flutter_rss_reader`);
+   this packaging followed in the same release — Flatpak cannot update
+   across the change, so pre-1.2.63 installs stay frozen on the old ref
+   (imported into the Pages repo on every publish) and migrate manually.
+   Desktop entry filename, `Icon=`, `StartupWMClass=`, Flatpak id,
+   metainfo id and hicolor icon names all derive from it; that chain is
+   what makes the Wayland window icon/dock grouping work.
+2. Build only from upstream **release assets**
+   (`SmartRSS-linux-x64.tar.gz` of a tag since v1.2.63; `bundle.zip`
+   before), pinned by SHA-256 into `build-info.json` and the Flatpak
+   manifest. Never build from a loose checkout. Tags may or may not carry
+   a `v` prefix — the raw tag is the download path, `version_from_tag`
+   derives the plain version for artifact names.
 3. The bundle is installed **verbatim** (`smartrss`, `lib/`, `data/`). The
    only additions are packaging metadata and the `assets` symlink
    (`AppDir/assets`, `/app/smartrss/assets` →
@@ -57,7 +62,9 @@ should still be flagged to the author when the upstream PR is sent.
    ImageMagick (refresh it with `tools/make-icons.sh` when the upstream
    icon changes).
 5. Never publish without that format's gate. AppImage: artifact
-   assertions, Xvfb smoke on the build runner **and** Ubuntu 22.04.
+   assertions, Xvfb smoke on ubuntu-26.04 (glibc 2.43 —
+   upstream's bundled WebKit requires GLIBC_2.42/2.43, so the 24.04
+   build runner cannot launch it; the AppImage's runtime floor is 2.43).
    Flatpak: `assert-flatpak`, binary-ldd sanity via smoke, manifest/
    metainfo validation. Releases start as drafts (AppImage) and are only
    published after download-back verification; the Flatpak repo deploy
@@ -66,7 +73,7 @@ should still be flagged to the author when the upstream PR is sent.
    false`, no write token). Only `publish` jobs get write permissions;
    only the Flatpak publish job may receive `FLATPAK_GPG_PRIVATE_KEY`.
 7. Pin every third-party action to a full commit SHA. Use explicit runner
-   labels (`ubuntu-24.04`, smoke `ubuntu-22.04`), never `ubuntu-latest`
+   labels (`ubuntu-24.04`), never `ubuntu-latest`
    for artifact builds. Tools fetched at build time (appimagetool) are
    pinned by URL **and** SHA-256.
 8. Gear Lever compatibility: the embedded `.upd_info` string is
@@ -119,7 +126,7 @@ should still be flagged to the author when the upstream PR is sent.
   runs regardless of its result. Also hosts the advisory
   `dependency-check` job (never gates).
 - `build-appimage.yml`: reusable pipeline (`workflow_call` only) —
-  `context` → `build` → `smoke-2204` → `publish`, plus
+  `context` → `build` → `smoke-2604` → `publish`, plus
   `report-failure`/`report-success` issue bookkeeping.
 - `flatpak.yml`: reusable pipeline (`workflow_call`) + push canaries on
   packaging paths (build+smoke, publish gated off). Jobs: `context` →
@@ -138,25 +145,25 @@ forced rebuilds.
 
 Assets per version: `SmartRSS-<v>-x86_64.AppImage` (+ `.zsync`),
 `SmartRSS-<v>-x86_64.flatpak` (+ `.sha256`), `smartrss.png`,
-`com.vinsonguo.flutter_rss_reader.metainfo.xml`, `SHA256SUMS`,
+`io.github.vinsonguo.SmartRSS.metainfo.xml`, `SHA256SUMS`,
 `build-info.json` (merged AppImage+Flatpak fields after both publish).
 Do not prune releases.
 
 ## Local checks
 
-AppImage build needs: curl, unzip, node, binutils (`readelf`), `zsync`,
+AppImage build needs: curl, tar, node, binutils (`readelf`), `zsync`,
 ImageMagick (icon generation). Flatpak additionally needs
 `flatpak`, `flatpak-builder` and network for runtime/SDK download.
 
 ```bash
-tools/build-appimage.sh 1.2.44
-node tools/assert-appimage.mjs dist/SmartRSS-1.2.44-x86_64.AppImage \
+tools/build-appimage.sh v1.2.63
+node tools/assert-appimage.mjs dist/SmartRSS-1.2.63-x86_64.AppImage \
   "$(jq -r .upd_info dist/build-info.json)"
-xvfb-run -a tools/smoke-test-appimage.sh dist/SmartRSS-1.2.44-x86_64.AppImage
+xvfb-run -a tools/smoke-test-appimage.sh dist/SmartRSS-1.2.63-x86_64.AppImage
 
-tools/build-flatpak.sh 1.2.44
-tools/publish-flatpak-repo.sh build/flatpak-work/build /tmp/repo 1.2.44 - "" dist
-xvfb-run -a tools/smoke-test-flatpak.sh dist/SmartRSS-1.2.44-x86_64.flatpak
+tools/build-flatpak.sh v1.2.63
+tools/publish-flatpak-repo.sh build/flatpak-work/build /tmp/repo 1.2.63 - "" dist
+xvfb-run -a tools/smoke-test-flatpak.sh dist/SmartRSS-1.2.63-x86_64.flatpak
 ```
 
 Manual acceptance after a build: launch from the application menu on a
@@ -164,8 +171,10 @@ Wayland session (correct dock icon + pinning, no generic icon), confirm
 the tray icon/menu, sync a feed, play one podcast/article audio item,
 save a file via a dialog, and update once via Gear Lever (AppImage) or
 `flatpak update`. AppImage profile:
-`~/.local/share/com.vinsonguo.flutter_rss_reader/`; Flatpak:
-`~/.var/app/com.vinsonguo.flutter_rss_reader/data/com.vinsonguo.flutter_rss_reader/`.
+`~/.local/share/io.github.vinsonguo.SmartRSS/`; Flatpak:
+`~/.var/app/io.github.vinsonguo.SmartRSS/data/io.github.vinsonguo.SmartRSS/`
+(pre-1.2.63 profiles/state under the old `com.vinsonguo…` id; see README
+migration section).
 
 ## Common tasks
 

@@ -4,7 +4,7 @@
 # Install or update the unofficial SmartRSS Linux AppImage in the user's
 # home directory. Gear Lever is the recommended update path; this script is
 # for people who do not use Gear Lever. The desktop entry installed here is
-# named com.vinsonguo.flutter_rss_reader.desktop on purpose: it must match
+# named io.github.vinsonguo.SmartRSS.desktop on purpose: it must match
 # the application-id baked into the binary for the Wayland window icon and
 # dock grouping to work (see packaging/).
 #
@@ -14,7 +14,7 @@ set -euo pipefail
 umask 022
 
 REPO="${SMARTRSS_REPO:-nichu42/smartrss-linux}"
-APP_ID="com.vinsonguo.flutter_rss_reader"
+APP_ID="io.github.vinsonguo.SmartRSS"
 VERSION=""
 DRY_RUN=false
 UNINSTALL=false
@@ -23,7 +23,7 @@ usage() {
   cat <<'EOF'
 Usage: install.sh [options]
 
-  --version <tag>  Install a specific release (e.g. v1.2.44 or 1.2.44)
+  --version <tag>  Install a specific release (e.g. v1.2.63 or 1.2.63)
   --dry-run        Download and verify, but do not write anything
   --uninstall      Remove the AppImage, desktop entry, icon and metainfo
   -h, --help       Show this help

@@ -65,14 +65,14 @@ jobs:
 
           # --- release-missing (24h grace) ---
           title="Release missing: SmartRSS $upstream_tag not packaged yet"
-          if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/v${upstream_tag}" >/dev/null 2>&1; then
-            close_issue release-missing "$title" "Packaged release v${upstream_tag} exists."
+          if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/v${upstream_tag#v}" >/dev/null 2>&1; then
+            close_issue release-missing "$title" "Packaged release v${upstream_tag#v} exists."
           else
             published_epoch="$(date -d "$upstream_published" +%s)"
             age_hours=$(( ( $(date +%s) - published_epoch ) / 3600 ))
             if [ "$age_hours" -ge 24 ]; then
               open_issue release-missing "$title" \
-                "Upstream SmartRSS ${upstream_tag} was published ${age_hours}h ago but there is no v${upstream_tag} release in this repository. Check that the package-release schedule is enabled; dispatch it manually if needed." \
+                "Upstream SmartRSS ${upstream_tag} was published ${age_hours}h ago but there is no v${upstream_tag#v} release in this repository. Check that the package-release schedule is enabled; dispatch it manually if needed." \
                 B60205 "Upstream release not packaged"
             else
               echo "grace period: release is ${age_hours}h old"
