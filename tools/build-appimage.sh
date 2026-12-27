@@ -132,7 +132,7 @@ if [ ! -e "$APPDIR/lib/libjpeg.so.62" ] \
   cmake -S "$WORK_DIR/mozjpeg-src" -B "$WORK_DIR/mozjpeg-build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$WORK_DIR/mozjpeg-install" \
-    -DCMAKE_INSTALL_LIBDIR=lib -DLIBDIR=lib \
+    -DCMAKE_INSTALL_LIBDIR=lib \
     -DENABLE_SHARED=ON -DENABLE_STATIC=OFF -DWITH_TURBOJPEG=OFF -DWITH_JAVA=OFF
   cmake --build "$WORK_DIR/mozjpeg-build" -j"$(nproc)"
   cmake --install "$WORK_DIR/mozjpeg-build"
