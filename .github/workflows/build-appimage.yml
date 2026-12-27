@@ -141,7 +141,7 @@ jobs:
       - name: Install smoke-test tools
         run: |
           dnf install -y --quiet \
-            git tar xorg-x11-server-Xvfb xorg-x11-utils \
+            git tar xorg-x11-server-Xvfb xwininfo \
             mesa-libEGL mesa-dri-drivers
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
