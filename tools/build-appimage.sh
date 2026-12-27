@@ -205,6 +205,9 @@ while IFS= read -r path; do
   BUNDLED_COUNT=$((BUNDLED_COUNT + 1))
 done < <(sort -u "$DEP_PATHS")
 echo "build-appimage: bundled $BUNDLED_COUNT host libraries into lib/"
+# Host copies may have landed under versioned names only; ensure every
+# SONAME a bundled ELF needs has a file/symlink in lib/.
+fix_lib_soname_symlinks "$APPDIR/lib"
 [ -e "$APPDIR/lib/libpulse.so.0" ] || echo "build-appimage: WARNING: libpulse.so.0 was not bundled (missing on build host?)" >&2
 
 # dlopen'ed at runtime by the Flutter engine (not in any DT_NEEDED closure):
