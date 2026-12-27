@@ -110,11 +110,53 @@ modules:
         url: https://github.com/AyatanaIndicators/libayatana-appindicator/archive/refs/tags/0.5.93.tar.gz
         sha256: cbefed7a918a227bf71286246e237fcd3a9c8499b3eaac4897811a869409edf0
 
+  # libmtdev + libevdev + libinput: the upstream bundle's libWPEWebKit
+  # (needed by the in-app WebView) links libinput.so.10, which no
+  # Freedesktop runtime ships. Build the chain from source; libinput's
+  # optional libwacom/debug-gui/tests are disabled (mtdev is a mandatory
+  # libinput dependency, and its release tarballs are no longer hosted —
+  # pin the git HEAD of the 1.1.6 tree instead).
+  - name: libmtdev
+    buildsystem: simple
+    build-commands:
+      - autoreconf -fi
+      - ./configure --prefix=/app --disable-static
+      - make -j$FLATPAK_BUILDER_MAKE_JOBS
+      - make install
+    sources:
+      - type: git
+        url: https://gitlab.freedesktop.org/whot/mtdev.git
+        commit: 2ed588eccf83728452ce0fc30770e637a7c1374f
+
+  - name: libevdev
+    buildsystem: meson
+    config-opts:
+      - -Dtests=disabled
+      - -Ddocumentation=disabled
+      - -Dtools=disabled
+    sources:
+      - type: archive
+        url: https://gitlab.freedesktop.org/libevdev/libevdev/-/archive/libevdev-1.14.0/libevdev-libevdev-1.14.0.tar.gz
+        sha256: 14901e22b3acf2e5298a7d043b30dc66a88253be3b6e32cef026e4b4eddad406
+
+  - name: libinput
+    buildsystem: meson
+    config-opts:
+      - -Dlibwacom=false
+      - -Dtests=false
+      - -Ddebug-gui=false
+      - -Ddocumentation=false
+    sources:
+      - type: archive
+        url: https://gitlab.freedesktop.org/libinput/libinput/-/archive/1.28.0/libinput-1.28.0.tar.gz
+        sha256: d4719ff614835b305f9649899c5c2966f47e9295fa1b3925787d00171f869c21
+
   - name: smartrss
     buildsystem: simple
     build-commands:
-      # Clean up the build-only intltool vendored for libdbusmenu.
-      - rm -rf /app/bin/intltoolize /app/bin/intltool-update /app/bin/intltool-extract /app/bin/intltool-merge /app/bin/intltool-prepare /app/bin/intltool-check /app/share/intltool /app/share/aclocal/intltool.m4
+      # Clean up build-only files: vendored intltool (for libdbusmenu) and
+      # the libinput chain's headers/pkgconfig/tool binaries.
+      - rm -rf /app/bin/intltoolize /app/bin/intltool-update /app/bin/intltool-extract /app/bin/intltool-merge /app/bin/intltool-prepare /app/bin/intltool-check /app/share/intltool /app/share/aclocal/intltool.m4 /app/bin/libinput /app/include/libinput.h /app/include/libevdev-1.0 /app/include/mtdev.h /app/include/mtdev-mapping.h /app/include/mtdev-plumbing.h /app/lib/pkgconfig/libinput.pc /app/lib/pkgconfig/libevdev.pc /app/lib/pkgconfig/mtdev.pc
 
       # Install the upstream bundle verbatim under /app/smartrss. The binary
       # resolves lib/ and data/flutter_assets/ relative to its own path.
