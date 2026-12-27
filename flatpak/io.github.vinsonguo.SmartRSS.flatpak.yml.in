@@ -131,6 +131,9 @@ modules:
   - name: libevdev
     buildsystem: meson
     config-opts:
+      # Pin lib/ (meson otherwise picks lib64/, whose pkgconfig dir the
+      # libinput module does not search).
+      - -Dlibdir=lib
       - -Dtests=disabled
       - -Ddocumentation=disabled
       - -Dtools=disabled
@@ -142,6 +145,7 @@ modules:
   - name: libinput
     buildsystem: meson
     config-opts:
+      - -Dlibdir=lib
       - -Dlibwacom=false
       - -Dtests=false
       - -Ddebug-gui=false
@@ -156,7 +160,7 @@ modules:
     build-commands:
       # Clean up build-only files: vendored intltool (for libdbusmenu) and
       # the libinput chain's headers/pkgconfig/tool binaries.
-      - rm -rf /app/bin/intltoolize /app/bin/intltool-update /app/bin/intltool-extract /app/bin/intltool-merge /app/bin/intltool-prepare /app/bin/intltool-check /app/share/intltool /app/share/aclocal/intltool.m4 /app/bin/libinput /app/include/libinput.h /app/include/libevdev-1.0 /app/include/mtdev.h /app/include/mtdev-mapping.h /app/include/mtdev-plumbing.h /app/lib/pkgconfig/libinput.pc /app/lib/pkgconfig/libevdev.pc /app/lib/pkgconfig/mtdev.pc
+      - rm -rf /app/bin/intltoolize /app/bin/intltool-update /app/bin/intltool-extract /app/bin/intltool-merge /app/bin/intltool-prepare /app/bin/intltool-check /app/share/intltool /app/share/aclocal/intltool.m4 /app/bin/libinput /app/bin/mtdev-test /app/include/libinput.h /app/include/libevdev-1.0 /app/include/mtdev.h /app/include/mtdev-mapping.h /app/include/mtdev-plumbing.h /app/lib/pkgconfig/libinput.pc /app/lib/pkgconfig/libevdev.pc /app/lib/pkgconfig/mtdev.pc
 
       # Install the upstream bundle verbatim under /app/smartrss. The binary
       # resolves lib/ and data/flutter_assets/ relative to its own path.
