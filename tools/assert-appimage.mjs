@@ -90,7 +90,16 @@ const neededLibs = new Set();
     }
   }
 }
-for (const lib of ['libayatana-appindicator3.so.1', 'libdbusmenu-glib.so.4']) {
+const conditionalLibs = [
+  'libayatana-appindicator3.so.1',
+  'libdbusmenu-glib.so.4',
+  'libsoup-3.0.so.0',
+  'libsecret-1.so.0',
+  'libinput.so.10',
+  'libenchant-2.so.2',
+  'libjxl.so.0.13',
+];
+for (const lib of conditionalLibs) {
   check(
     !neededLibs.has(lib) || fs.existsSync(path.join(root, `lib/${lib}`)),
     neededLibs.has(lib)

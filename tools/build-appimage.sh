@@ -22,6 +22,8 @@
 #
 # Requires: curl, tar, node, readelf (binutils), zsyncmake (zsync package),
 # ImageMagick only for tools/make-icons.sh (icons are committed).
+# cmake/ninja/git additionally, only on hosts without libjxl.so.0.13
+# (the script then builds the pinned libjxl 0.13.0 from source).
 
 set -euo pipefail
 
@@ -65,6 +67,42 @@ cp -a "$WORK_DIR/unpacked/." "$APPDIR/"
 fix_lib_soname_symlinks "$APPDIR/lib"
 chmod +x "$APPDIR/smartrss"
 
+# libjxl.so.0.13 (hard-linked by the bundled libWPEWebKit) is unavailable
+# on Ubuntu 22.04 (jammy ships 0.6). When the host cannot provide it,
+# build the pinned v0.13.0 release from source and let the closure scan
+# below bundle it and its deps. Hosts with libjxl.so.0.13 skip this.
+EXTRA_LIB_DIRS=""
+host_ldcache="$(ldconfig -p 2>/dev/null || true)"
+if [ ! -e "$APPDIR/lib/libjxl.so.0.13" ] \
+  && ! grep -q 'libjxl\.so\.0\.13' <<<"$host_ldcache"; then
+  for cmd in cmake ninja git; do
+    command -v "$cmd" >/dev/null 2>&1 || { echo "build-appimage: missing command: $cmd (needed to build libjxl 0.13, absent on this host)" >&2; exit 1; }
+  done
+  echo "build-appimage: building libjxl v0.13.0 from source (host lacks libjxl.so.0.13)"
+  JXL_SRC="$WORK_DIR/libjxl-src"
+  JXL_PREFIX="$WORK_DIR/libjxl-install"
+  git clone --depth 1 --branch "v0.13.0" --recurse-submodules --shallow-submodules \
+    https://github.com/libjxl/libjxl.git "$JXL_SRC"
+  [ "$(git -C "$JXL_SRC" rev-parse HEAD)" = "5a7da83447212fe4900fc29ce97430b881caa67e" ] \
+    || { echo "build-appimage: libjxl checkout is not at the pinned v0.13.0 commit" >&2; exit 1; }
+  cmake -S "$JXL_SRC" -B "$WORK_DIR/libjxl-build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX="$JXL_PREFIX" \
+    -DCMAKE_INSTALL_LIBDIR=lib \
+    -DBUILD_TESTING=OFF \
+    -DJPEGXL_ENABLE_TOOLS=OFF \
+    -DJPEGXL_ENABLE_MANPAGES=OFF \
+    -DJPEGXL_ENABLE_DOXYGEN=OFF \
+    -DJPEGXL_ENABLE_EXAMPLES=OFF \
+    -DJPEGXL_ENABLE_BENCHMARK=OFF \
+    -DJPEGXL_ENABLE_SJPEG=OFF \
+    -DJPEGXL_ENABLE_OPENEXR=OFF \
+    -DJPEGXL_ENABLE_JNI=OFF
+  cmake --build "$WORK_DIR/libjxl-build" -j"$(nproc)"
+  cmake --install "$WORK_DIR/libjxl-build"
+  EXTRA_LIB_DIRS="$JXL_PREFIX/lib"
+fi
+
 # Bundle the runtime library closure from the build host into lib/
 # (everything ldd resolves for the binary and its plugins, except the
 # glibc core set). CI builds on ubuntu-22.04, so bundled libraries stay
@@ -76,7 +114,7 @@ BLACKLIST=" ld-linux-x86-64.so.2 libc.so.6 libm.so.6 libdl.so.2 libpthread.so.0 
 DEP_PATHS="$(mktemp)"
 trap 'rm -f "$DEP_PATHS"' EXIT
 while IFS= read -r elf; do
-  LD_LIBRARY_PATH="$APPDIR/lib" ldd "$elf" 2>/dev/null \
+  LD_LIBRARY_PATH="$APPDIR/lib${EXTRA_LIB_DIRS:+:$EXTRA_LIB_DIRS}" ldd "$elf" 2>/dev/null \
     | awk '/=> \// {print $3}' >> "$DEP_PATHS" || true
 done < <(find "$APPDIR/lib" "$APPDIR/smartrss" -type f 2>/dev/null | sort -u)
 BUNDLED_COUNT=0

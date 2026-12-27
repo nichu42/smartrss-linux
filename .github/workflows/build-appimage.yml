@@ -89,7 +89,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             binutils desktop-file-utils appstream imagemagick jq \
             libegl1 libgles2 libgl1 \
-            libenchant-2-2 libgtk-3-0 libinput10 libjson-glib-1.0-0 libpulse0 squashfs-tools unzip \
+            cmake ninja-build libenchant-2-2 libgtk-3-0 libinput10 libjson-glib-1.0-0 libpulse0 libsecret-1-0 libsoup-3.0-0 squashfs-tools unzip \
             x11-utils xvfb zsync
 
       - name: Build AppImage
