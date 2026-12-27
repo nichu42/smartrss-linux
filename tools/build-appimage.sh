@@ -185,7 +185,7 @@ while IFS= read -r elf; do
   ldd_out="$(LD_LIBRARY_PATH="$APPDIR/lib${EXTRA_LIB_DIRS:+:$EXTRA_LIB_DIRS}" ldd "$elf" 2>/dev/null || true)"
   printf '%s\n' "$ldd_out" | awk '/=> \// {print $3}' >> "$DEP_PATHS"
   # Unresolved on the build host means unresolved on minimal desktops
-  # too (the Fedora smoke job has no system stack). Fail here with the
+  # too (the smoke job has no system stack). Fail here with the
   # full list instead of one smoke failure per missing library.
   printf '%s\n' "$ldd_out" | awk '/=> not found/ {print $1}' >> "$DEP_MISSING"
 done < <(find "$APPDIR/lib" "$APPDIR/smartrss" -type f 2>/dev/null | sort -u)

@@ -62,9 +62,9 @@ should still be flagged to the author when the upstream PR is sent.
    ImageMagick (refresh it with `tools/make-icons.sh` when the upstream
    icon changes).
 5. Never publish without that format's gate. AppImage: artifact
-   assertions, Xvfb smoke in a Fedora 44 container (glibc 2.43 —
-   upstream's bundled WebKit requires GLIBC_2.42/2.43, so no Ubuntu
-   LTS runner can launch it; the AppImage's runtime floor is 2.43).
+   assertions, Xvfb smoke on ubuntu-26.04 (glibc 2.43 —
+   upstream's bundled WebKit requires GLIBC_2.42/2.43, so the 24.04
+   build runner cannot launch it; the AppImage's runtime floor is 2.43).
    Flatpak: `assert-flatpak`, binary-ldd sanity via smoke, manifest/
    metainfo validation. Releases start as drafts (AppImage) and are only
    published after download-back verification; the Flatpak repo deploy
@@ -126,7 +126,7 @@ should still be flagged to the author when the upstream PR is sent.
   runs regardless of its result. Also hosts the advisory
   `dependency-check` job (never gates).
 - `build-appimage.yml`: reusable pipeline (`workflow_call` only) —
-  `context` → `build` → `smoke-fedora44` → `publish`, plus
+  `context` → `build` → `smoke-2604` → `publish`, plus
   `report-failure`/`report-success` issue bookkeeping.
 - `flatpak.yml`: reusable pipeline (`workflow_call`) + push canaries on
   packaging paths (build+smoke, publish gated off). Jobs: `context` →
