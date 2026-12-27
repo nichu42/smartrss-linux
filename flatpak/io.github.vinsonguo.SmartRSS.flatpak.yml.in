@@ -185,14 +185,15 @@ modules:
   # the Freedesktop runtime. Built without spell-check backends (none are
   # in the SDK; the app then simply has no dictionaries, as before).
   - name: libenchant
-    buildsystem: autotools
-    config-opts:
-      - --disable-static
-      - --with-hunspell=no
-      - --with-nuspell=no
-      - --with-aspell=no
-      - --with-hspell=no
-      - --with-voikko=no
+    buildsystem: simple
+    # Explicit commands: with zero providers built, enchant's
+    # install-data-hook cds into $prefix/lib/enchant-2, which nothing
+    # created — pre-create it.
+    build-commands:
+      - mkdir -p /app/lib/enchant-2
+      - ./configure --prefix=/app --disable-static --with-hunspell=no --with-nuspell=no --with-aspell=no --with-hspell=no --with-voikko=no
+      - make -j$FLATPAK_BUILDER_MAKE_JOBS
+      - make install
     sources:
       - type: archive
         url: https://github.com/AbiWord/enchant/releases/download/v2.8.22/enchant-2.8.22.tar.gz
@@ -203,7 +204,7 @@ modules:
     build-commands:
       # Clean up build-only files: vendored intltool (for libdbusmenu) and
       # the libinput chain's headers/pkgconfig/tool binaries.
-      - rm -rf /app/bin/intltoolize /app/bin/intltool-update /app/bin/intltool-extract /app/bin/intltool-merge /app/bin/intltool-prepare /app/bin/intltool-check /app/share/intltool /app/share/aclocal/intltool.m4 /app/bin/libinput /app/bin/mtdev-test /app/include/libinput.h /app/include/libevdev-1.0 /app/include/mtdev.h /app/include/mtdev-mapping.h /app/include/mtdev-plumbing.h /app/lib/pkgconfig/libinput.pc /app/lib/pkgconfig/libevdev.pc /app/lib/pkgconfig/mtdev.pc /app/include/enchant-2 /app/lib/pkgconfig/enchant-2.pc
+      - rm -rf /app/bin/intltoolize /app/bin/intltool-update /app/bin/intltool-extract /app/bin/intltool-merge /app/bin/intltool-prepare /app/bin/intltool-check /app/share/intltool /app/share/aclocal/intltool.m4 /app/bin/libinput /app/bin/mtdev-test /app/bin/enchant-2 /app/bin/enchant-lsmod-2 /app/include/libinput.h /app/include/libevdev-1.0 /app/include/mtdev.h /app/include/mtdev-mapping.h /app/include/mtdev-plumbing.h /app/lib/pkgconfig/libinput.pc /app/lib/pkgconfig/libevdev.pc /app/lib/pkgconfig/mtdev.pc /app/include/enchant-2 /app/lib/pkgconfig/enchant-2.pc
 
       # Install the upstream bundle verbatim under /app/smartrss. The binary
       # resolves lib/ and data/flutter_assets/ relative to its own path.
