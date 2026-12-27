@@ -61,6 +61,8 @@ tar -xzf "$WORK_DIR/bundle.tar.gz" -C "$WORK_DIR/unpacked"
 find "$WORK_DIR/unpacked" -name '._*' -delete
 rm -rf "$WORK_DIR/unpacked/share"
 cp -a "$WORK_DIR/unpacked/." "$APPDIR/"
+# Before the ldd closure scan below: make DT_NEEDED sonames resolvable.
+fix_lib_soname_symlinks "$APPDIR/lib"
 chmod +x "$APPDIR/smartrss"
 
 # Bundle the runtime library closure from the build host into lib/

@@ -61,3 +61,28 @@ download_asset() {
   curl -fsSL --proto '=https' --tlsv1.2 -o "$dest" "$(upstream_asset_url "$tag")"
 }
 
+# Create SONAME symlinks for versioned libraries that ship without them.
+# The upstream tarball has libwpe-1.0.so.1.9.6 and
+# libWPEWebKit-2.0.so.1.11.7 but no libwpe-1.0.so.1 /
+# libWPEWebKit-2.0.so.1, which DT_NEEDED asks for (the old bundle.zip
+# carried the symlinks; tarballs built on macOS lost them).
+fix_lib_soname_symlinks() {
+  local dir="$1" f base soname link
+  for f in "$dir"/*.so.*.*.*; do
+    [ -e "$f" ] || continue
+    soname=""
+    if command -v readelf >/dev/null 2>&1; then
+      soname="$(readelf -d "$f" 2>/dev/null \
+        | awk '/SONAME/ {gsub(/[\[\]]/, "", $NF); print $NF; exit}')"
+    fi
+    if [ -z "$soname" ]; then
+      base="$(basename -- "$f")"
+      soname="${base%.*.*}"
+    fi
+    link="$dir/$soname"
+    if [ "$f" != "$link" ] && [ ! -e "$link" ]; then
+      ln -s "$(basename -- "$f")" "$link"
+    fi
+  done
+}
+

@@ -124,6 +124,16 @@ modules:
       - install -d /app/smartrss
       - cp -a ./smartrss ./lib ./data /app/smartrss/
       - find /app/smartrss -name '._*' -delete
+      # SONAME symlinks the tarball lacks (libwpe-1.0.so.1 etc.; see
+      # fix_lib_soname_symlinks in tools/common.sh for the host-side twin).
+      - |
+        for f in /app/smartrss/lib/lib*.so.*.*.*; do
+          [ -e "$f" ] || continue
+          link="${f%.*.*}"
+          if [ "$f" != "$link" ] && [ ! -e "$link" ]; then
+            ln -s "$(basename "$f")" "$link" || true
+          fi
+        done
       - chmod +x /app/smartrss/smartrss
       # The binary loads assets/images/icon.png relative to cwd; bridge the
       # bundle layout (data/flutter_assets/assets/) like the AppImage does.
