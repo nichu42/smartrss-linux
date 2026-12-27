@@ -2,7 +2,8 @@ SmartRSS for Linux — unofficial AppImage and Flatpak repackaging
 
 The application binary in these packages is the unmodified prebuilt Linux
 bundle published by Vinson Guo in
-https://github.com/VinsonGuo/SmartRSS-Linux (release bundle.zip).
+https://github.com/VinsonGuo/SmartRSS-Linux (release
+SmartRSS-linux-x64.tar.gz since v1.2.63; bundle.zip before that).
 
 Copyright (c) Vinson Guo. The upstream release repository does not state a
 license for the binary; it is repackaged here with the author's permission
@@ -25,4 +26,4 @@ All packaging files, build scripts and workflows in this repository are
 MIT-licensed (see SPDX headers). No SmartRSS source code is present here.
 
 Build provenance: each release records the upstream tag and the SHA-256 of
-the exact bundle.zip that was repackaged in build-info.json.
+the exact upstream release asset that was repackaged in build-info.json.

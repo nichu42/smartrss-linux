@@ -51,7 +51,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  APP_ID: com.vinsonguo.flutter_rss_reader
+  APP_ID: io.github.vinsonguo.SmartRSS
   PAGES_URL: https://nichu42.github.io/smartrss-linux/flatpak
 
 jobs:
@@ -79,7 +79,7 @@ jobs:
             # Direct push canary: package the newest upstream tag. The
             # publish job stays gated off for push events.
             upstream_tag="$(gh api repos/VinsonGuo/SmartRSS-Linux/releases/latest --jq .tag_name)"
-            release_tag="v${upstream_tag}"
+            release_tag="v${upstream_tag#v}"
           else
             # Called by package-release.yml, the single scheduled resolver,
             # which has already decided whether to invoke this pipeline
@@ -91,10 +91,11 @@ jobs:
               exit 1
             fi
           fi
+          version="${upstream_tag#v}"
 
           {
             echo "upstream_tag=$upstream_tag"
-            echo "version=$upstream_tag"
+            echo "version=$version"
             echo "release_tag=$release_tag"
             echo "should_build=true"
           } >> "$GITHUB_OUTPUT"
@@ -220,12 +221,29 @@ jobs:
             echo "fingerprint=$fingerprint"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Fetch legacy app-id bundle (pre-1.2.63 installs)
+        if: steps.cfg.outputs.enabled == 'true'
+        id: legacy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Frozen final build under the old app-id
+          # (com.vinsonguo.flutter_rss_reader). Imported into every repo
+          # publish so existing installs keep a working remote; they
+          # cannot update to the new app-id in place.
+          gh release download v1.2.44 --repo "${GITHUB_REPOSITORY}" \
+            --pattern 'SmartRSS-1.2.44-x86_64.flatpak' \
+            --dir "$RUNNER_TEMP/legacy"
+          echo "bundle=$RUNNER_TEMP/legacy/SmartRSS-1.2.44-x86_64.flatpak" >> "$GITHUB_OUTPUT"
+
       - name: Export signed repo and bundle
         if: steps.cfg.outputs.enabled == 'true'
         env:
           VERSION: ${{ needs.context.outputs.version }}
           FLATPAK_GPG_KEY_ID: ${{ secrets.FLATPAK_GPG_KEY_ID }}
           GNUPGHOME: ${{ steps.gpg.outputs.gnupghome }}
+          LEGACY_FLATPAK_BUNDLE: ${{ steps.legacy.outputs.bundle }}
         run: |
           set -euo pipefail
           tar -xf flatpak-build.tar
@@ -268,7 +286,7 @@ jobs:
              by Vinson Guo. Not affiliated with or endorsed by the author.</p>
           <pre>flatpak remote-add --user --if-not-exists smartrss-linux \
             https://nichu42.github.io/smartrss-linux/flatpak/smartrss-linux.flatpakrepo
-          flatpak install --user smartrss-linux com.vinsonguo.flutter_rss_reader</pre>
+          flatpak install --user smartrss-linux io.github.vinsonguo.SmartRSS</pre>
           <p>Single-file <code>.flatpak</code> bundles are attached to
              <a href="https://github.com/nichu42/smartrss-linux/releases">GitHub Releases</a>.
              Verify the signing key fingerprint (in build-info.json) before installing.</p>
@@ -332,7 +350,7 @@ jobs:
           set -euo pipefail
           for _ in $(seq 1 30); do
             body="$(curl -fsSL "${PAGES_URL}/build-info.json" 2>/dev/null || true)"
-            if grep -q "\"upstream_tag\": \"$VERSION\"" <<<"$body"; then
+            if grep -q "\"version\": \"$VERSION\"" <<<"$body"; then
               echo "deployed repository serves $VERSION"
               exit 0
             fi
@@ -349,6 +367,9 @@ jobs:
     permissions:
       contents: read
       issues: write
+    env:
+      # No checkout in this job; GH_REPO lets gh find the repository.
+      GH_REPO: ${{ github.repository }}
     steps:
       - name: Open or update the flatpak-failure issue
         env:
@@ -377,6 +398,8 @@ jobs:
     permissions:
       contents: read
       issues: write
+    env:
+      GH_REPO: ${{ github.repository }}
     steps:
       - name: Close flatpak-failure issues for this version
         env:

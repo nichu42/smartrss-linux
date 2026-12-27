@@ -40,8 +40,8 @@ jobs:
         run: |
           set -euo pipefail
           tools/render-metadata.sh /tmp/meta 0.0.0 2026-01-01 smartrss
-          desktop-file-validate /tmp/meta/com.vinsonguo.flutter_rss_reader.desktop
-          appstreamcli validate --no-net /tmp/meta/com.vinsonguo.flutter_rss_reader.metainfo.xml
+          desktop-file-validate /tmp/meta/io.github.vinsonguo.SmartRSS.desktop
+          appstreamcli validate --no-net /tmp/meta/io.github.vinsonguo.SmartRSS.metainfo.xml
 
       - name: Parse workflow and manifest YAML
         run: |
@@ -51,6 +51,6 @@ jobs:
               yaml.safe_load(open(path))
               print(f"ok {path}")
           # The manifest template keeps @PLACEHOLDER@ tokens; it must still parse.
-          yaml.safe_load(open("flatpak/com.vinsonguo.flutter_rss_reader.flatpak.yml.in"))
+          yaml.safe_load(open("flatpak/io.github.vinsonguo.SmartRSS.flatpak.yml.in"))
           print("ok flatpak manifest template")
           PY

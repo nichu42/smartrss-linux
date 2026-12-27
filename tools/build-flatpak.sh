@@ -24,7 +24,7 @@ source "$ROOT/tools/common.sh"
 TAG="${1:-${UPSTREAM_TAG:-}}"
 [ -n "$TAG" ] || TAG="$(resolve_upstream_tag)"
 [ -n "$TAG" ] || { echo "build-flatpak: could not resolve upstream tag" >&2; exit 1; }
-VERSION="$TAG"
+VERSION="$(version_from_tag "$TAG")"
 RELEASE_DATE="${RELEASE_DATE:-$(date -u +%F)}"
 OUT_DIR="${OUT_DIR:-$ROOT/dist}"
 WORK_DIR="${WORK_DIR:-$ROOT/build/flatpak-work}"
@@ -39,19 +39,19 @@ RUNTIME_VERSION="$("$ROOT/tools/resolve-runtime.sh")"
 echo "build-flatpak: upstream tag $TAG, runtime $RUNTIME_VERSION"
 
 mkdir -p "$WORK_DIR" "$OUT_DIR"
-BUNDLE_URL="$(upstream_bundle_url "$TAG")"
+BUNDLE_URL="$(upstream_asset_url "$TAG")"
 
 # Record the upstream bundle hash BEFORE the build so the manifest pin and
 # build-info.json agree. flatpak-builder re-verifies it against the archive.
-download_bundle "$TAG" "$WORK_DIR/bundle.zip"
-BUNDLE_SHA256="$(sha256sum "$WORK_DIR/bundle.zip" | awk '{print $1}')"
-echo "build-flatpak: bundle.zip sha256 $BUNDLE_SHA256"
+download_asset "$TAG" "$WORK_DIR/bundle.tar.gz"
+BUNDLE_SHA256="$(sha256sum "$WORK_DIR/bundle.tar.gz" | awk '{print $1}')"
+echo "build-flatpak: ${UPSTREAM_ASSET_NAME} sha256 $BUNDLE_SHA256"
 
 # Extract this bundle's icon; the hicolor set is generated from it below
 # (host-side, before flatpak-builder — the SDK ships no ImageMagick).
 mkdir -p "$WORK_DIR/icon-src"
-unzip -q -o "$WORK_DIR/bundle.zip" 'bundle/data/flutter_assets/assets/images/icon.png' \
-  -d "$WORK_DIR/icon-src"
+tar -xzf "$WORK_DIR/bundle.tar.gz" -C "$WORK_DIR/icon-src" \
+  ./data/flutter_assets/assets/images/icon.png
 
 # Stage sources next to the rendered manifest: the template declares
 # ../packaging, ../metadata and ../NOTICE (relative to the manifest file)
@@ -62,7 +62,7 @@ cp -a "$ROOT/packaging" "$WORK_DIR/packaging"
 # Overwrite the staged committed icons with ones generated from this exact
 # bundle (fallback: committed set, with a warning from generate-icons).
 "$ROOT/tools/generate-icons.sh" \
-  "$WORK_DIR/icon-src/bundle/data/flutter_assets/assets/images/icon.png" \
+  "$WORK_DIR/icon-src/data/flutter_assets/assets/images/icon.png" \
   "$WORK_DIR/packaging/icons/hicolor"
 cp "$ROOT/NOTICE" "$WORK_DIR/NOTICE"
 "$ROOT/tools/render-metadata.sh" "$WORK_DIR/metadata" "$VERSION" "$RELEASE_DATE" "smartrss-flatpak"
@@ -87,6 +87,7 @@ cat > "$OUT_DIR/flatpak-build-info.json" <<EOF
   "packaging_repo": "${PACKAGING_REPO}",
   "upstream_repo": "${UPSTREAM_REPO}",
   "upstream_tag": "${TAG}",
+  "upstream_asset": "${UPSTREAM_ASSET_NAME}",
   "upstream_bundle_sha256": "${BUNDLE_SHA256}",
   "version": "${VERSION}",
   "release_date": "${RELEASE_DATE}",

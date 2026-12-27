@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const APP_ID = 'com.vinsonguo.flutter_rss_reader';
+const APP_ID = 'io.github.vinsonguo.SmartRSS';
 const [appimageArg, expectedUpdInfo] = process.argv.slice(2);
 const appimage = appimageArg ? path.resolve(appimageArg) : appimageArg;
 if (!appimage) {

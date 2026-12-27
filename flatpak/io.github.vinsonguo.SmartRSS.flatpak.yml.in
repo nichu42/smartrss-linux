@@ -5,11 +5,12 @@
 # the rendered manifest is not committed.
 #
 # The app-id is the upstream GtkApplication id baked into the binary
-# (com.vinsonguo.flutter_rss_reader). It is also the desktop-entry basename,
-# which is what makes the Wayland window icon/dock grouping work. Do not
-# rename it.
+# (io.github.vinsonguo.SmartRSS since upstream v1.2.63; earlier releases used
+# com.vinsonguo.flutter_rss_reader). It is also the desktop-entry basename,
+# which is what makes the Wayland window icon/dock grouping work. It must
+# match the packaged binary's id.
 
-id: com.vinsonguo.flutter_rss_reader
+id: io.github.vinsonguo.SmartRSS
 runtime: org.freedesktop.Platform
 runtime-version: '@RUNTIME_VERSION@'
 sdk: org.freedesktop.Sdk
@@ -117,8 +118,12 @@ modules:
 
       # Install the upstream bundle verbatim under /app/smartrss. The binary
       # resolves lib/ and data/flutter_assets/ relative to its own path.
+      # The tarball ships ./smartrss, ./lib/, ./data/ at its root (plus,
+      # in some builds, an upstream ./share/ tree and macOS ._* files,
+      # which are dropped: this package ships its own metadata below).
       - install -d /app/smartrss
-      - cp -a bundle/. /app/smartrss/
+      - cp -a ./smartrss ./lib ./data /app/smartrss/
+      - find /app/smartrss -name '._*' -delete
       - chmod +x /app/smartrss/smartrss
       # The binary loads assets/images/icon.png relative to cwd; bridge the
       # bundle layout (data/flutter_assets/assets/) like the AppImage does.
@@ -126,18 +131,18 @@ modules:
 
       # Entry point, desktop entry, metainfo, icons.
       - install -Dm755 packaging/smartrss-flatpak.sh /app/bin/smartrss-flatpak
-      - install -Dm644 metadata/com.vinsonguo.flutter_rss_reader.desktop /app/share/applications/com.vinsonguo.flutter_rss_reader.desktop
-      - install -Dm644 metadata/com.vinsonguo.flutter_rss_reader.metainfo.xml /app/share/metainfo/com.vinsonguo.flutter_rss_reader.metainfo.xml
-      - install -Dm644 packaging/icons/hicolor/512x512/apps/com.vinsonguo.flutter_rss_reader.png /app/share/icons/hicolor/512x512/apps/com.vinsonguo.flutter_rss_reader.png
-      - install -Dm644 packaging/icons/hicolor/256x256/apps/com.vinsonguo.flutter_rss_reader.png /app/share/icons/hicolor/256x256/apps/com.vinsonguo.flutter_rss_reader.png
-      - install -Dm644 packaging/icons/hicolor/128x128/apps/com.vinsonguo.flutter_rss_reader.png /app/share/icons/hicolor/128x128/apps/com.vinsonguo.flutter_rss_reader.png
-      - install -Dm644 packaging/icons/hicolor/64x64/apps/com.vinsonguo.flutter_rss_reader.png /app/share/icons/hicolor/64x64/apps/com.vinsonguo.flutter_rss_reader.png
-      - install -Dm644 packaging/icons/hicolor/48x48/apps/com.vinsonguo.flutter_rss_reader.png /app/share/icons/hicolor/48x48/apps/com.vinsonguo.flutter_rss_reader.png
-      - install -Dm644 packaging/icons/hicolor/32x32/apps/com.vinsonguo.flutter_rss_reader.png /app/share/icons/hicolor/32x32/apps/com.vinsonguo.flutter_rss_reader.png
+      - install -Dm644 metadata/io.github.vinsonguo.SmartRSS.desktop /app/share/applications/io.github.vinsonguo.SmartRSS.desktop
+      - install -Dm644 metadata/io.github.vinsonguo.SmartRSS.metainfo.xml /app/share/metainfo/io.github.vinsonguo.SmartRSS.metainfo.xml
+      - install -Dm644 packaging/icons/hicolor/512x512/apps/io.github.vinsonguo.SmartRSS.png /app/share/icons/hicolor/512x512/apps/io.github.vinsonguo.SmartRSS.png
+      - install -Dm644 packaging/icons/hicolor/256x256/apps/io.github.vinsonguo.SmartRSS.png /app/share/icons/hicolor/256x256/apps/io.github.vinsonguo.SmartRSS.png
+      - install -Dm644 packaging/icons/hicolor/128x128/apps/io.github.vinsonguo.SmartRSS.png /app/share/icons/hicolor/128x128/apps/io.github.vinsonguo.SmartRSS.png
+      - install -Dm644 packaging/icons/hicolor/64x64/apps/io.github.vinsonguo.SmartRSS.png /app/share/icons/hicolor/64x64/apps/io.github.vinsonguo.SmartRSS.png
+      - install -Dm644 packaging/icons/hicolor/48x48/apps/io.github.vinsonguo.SmartRSS.png /app/share/icons/hicolor/48x48/apps/io.github.vinsonguo.SmartRSS.png
+      - install -Dm644 packaging/icons/hicolor/32x32/apps/io.github.vinsonguo.SmartRSS.png /app/share/icons/hicolor/32x32/apps/io.github.vinsonguo.SmartRSS.png
 
       # Attribution travels with the app: redistribution notice in the
       # standard Flatpak license location and next to the binary.
-      - install -Dm644 NOTICE /app/share/licenses/com.vinsonguo.flutter_rss_reader/NOTICE
+      - install -Dm644 NOTICE /app/share/licenses/io.github.vinsonguo.SmartRSS/NOTICE
       - install -Dm644 NOTICE /app/smartrss/NOTICE
 
       # NOTE: tools/assert-flatpak.mjs validates this tree on the host after

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 #
 # Build the SmartRSS AppImage by repackaging the upstream prebuilt Flutter
-# bundle (release asset bundle.zip) unchanged into an AppDir.
+# bundle (release asset SmartRSS-linux-x64.tar.gz) unchanged into an AppDir.
 #
 # Layout (mirrors the bundle so the binary's $ORIGIN/lib RUNPATH and its
 # data/flutter_assets/ resolution keep working):
@@ -20,7 +20,7 @@
 #        APPIMAGETOOL (path to a local appimagetool AppImage),
 #        RELEASE_DATE (default today, UTC)
 #
-# Requires: curl, unzip, node, readelf (binutils), zsyncmake (zsync package),
+# Requires: curl, tar, node, readelf (binutils), zsyncmake (zsync package),
 # ImageMagick only for tools/make-icons.sh (icons are committed).
 
 set -euo pipefail
@@ -32,12 +32,12 @@ source "$ROOT/tools/common.sh"
 TAG="${1:-${UPSTREAM_TAG:-}}"
 [ -n "$TAG" ] || TAG="$(resolve_upstream_tag)"
 [ -n "$TAG" ] || { echo "build-appimage: could not resolve upstream tag" >&2; exit 1; }
-VERSION="$TAG"
+VERSION="$(version_from_tag "$TAG")"
 RELEASE_DATE="${RELEASE_DATE:-$(date -u +%F)}"
 OUT_DIR="${OUT_DIR:-$ROOT/dist}"
 WORK_DIR="${WORK_DIR:-$ROOT/build/appimage-work}"
 
-for cmd in curl unzip node readelf sha256sum; do
+for cmd in curl tar node readelf sha256sum; do
   command -v "$cmd" >/dev/null 2>&1 || { echo "build-appimage: missing command: $cmd" >&2; exit 1; }
 done
 command -v zsyncmake >/dev/null 2>&1 || { echo "build-appimage: missing command: zsyncmake (install zsync)" >&2; exit 1; }
@@ -48,13 +48,19 @@ APPDIR="$WORK_DIR/AppDir"
 mkdir -p "$APPDIR"
 
 echo "build-appimage: upstream tag $TAG"
-download_bundle "$TAG" "$WORK_DIR/bundle.zip"
-BUNDLE_SHA256="$(sha256sum "$WORK_DIR/bundle.zip" | awk '{print $1}')"
-echo "build-appimage: bundle.zip sha256 $BUNDLE_SHA256"
+download_asset "$TAG" "$WORK_DIR/bundle.tar.gz"
+BUNDLE_SHA256="$(sha256sum "$WORK_DIR/bundle.tar.gz" | awk '{print $1}')"
+echo "build-appimage: ${UPSTREAM_ASSET_NAME} sha256 $BUNDLE_SHA256"
 
-unzip -q "$WORK_DIR/bundle.zip" -d "$WORK_DIR/unpacked"
-[ -f "$WORK_DIR/unpacked/bundle/smartrss" ] || { echo "build-appimage: unexpected bundle layout" >&2; exit 1; }
-cp -a "$WORK_DIR/unpacked/bundle/." "$APPDIR/"
+mkdir -p "$WORK_DIR/unpacked"
+tar -xzf "$WORK_DIR/bundle.tar.gz" -C "$WORK_DIR/unpacked"
+[ -f "$WORK_DIR/unpacked/smartrss" ] || { echo "build-appimage: unexpected bundle layout" >&2; exit 1; }
+# Drop macOS AppleDouble files and any upstream share/ tree (some upstream
+# tarballs ship ./share/{applications,metainfo,icons} with a relative Exec;
+# the AppDir gets this fork's metadata under usr/share/ below).
+find "$WORK_DIR/unpacked" -name '._*' -delete
+rm -rf "$WORK_DIR/unpacked/share"
+cp -a "$WORK_DIR/unpacked/." "$APPDIR/"
 chmod +x "$APPDIR/smartrss"
 
 # Bundle the runtime library closure from the build host into lib/
@@ -176,6 +182,7 @@ cat > "$OUT_DIR/build-info.json" <<EOF
   "packaging_repo": "${PACKAGING_REPO}",
   "upstream_repo": "${UPSTREAM_REPO}",
   "upstream_tag": "${TAG}",
+  "upstream_asset": "${UPSTREAM_ASSET_NAME}",
   "upstream_bundle_sha256": "${BUNDLE_SHA256}",
   "version": "${VERSION}",
   "release_date": "${RELEASE_DATE}",

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-License-Identifier: CC0-1.0 -->
 <component type="desktop-application">
-  <id>com.vinsonguo.flutter_rss_reader</id>
+  <id>io.github.vinsonguo.SmartRSS</id>
   <name>SmartRSS</name>
   <summary>AI-powered RSS reader</summary>
   <metadata_license>CC0-1.0</metadata_license>
@@ -23,7 +23,7 @@
     </p>
     <p>@PACKAGING_NOTE@</p>
   </description>
-  <launchable type="desktop-id">com.vinsonguo.flutter_rss_reader.desktop</launchable>
+  <launchable type="desktop-id">io.github.vinsonguo.SmartRSS.desktop</launchable>
   <url type="homepage">https://vinsonguo.github.io/projects/smartrss/</url>
   <url type="bugtracker">@BUGTRACKER_URL@</url>
   <developer id="com.vinsonguo">

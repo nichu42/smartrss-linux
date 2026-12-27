@@ -4,11 +4,12 @@
 
 Unofficial, automatically rebuilt Linux **AppImage** and **Flatpak** packages
 of [SmartRSS](https://vinsonguo.github.io/projects/smartrss/), the
-AI-powered RSS reader by Vinson Guo. Upstream only publishes a `bundle.zip`
-that you unzip and launch from a terminal; these builds repackage that exact
-bundle (unchanged) with a proper desktop entry, icon, tray support and
-update paths — no more wrapper scripts, `cd`s and hand-maintained
-`.desktop` files.
+AI-powered RSS reader by Vinson Guo. Since upstream v1.2.63 these builds
+repackage the unchanged `SmartRSS-linux-x64.tar.gz` bundle (earlier builds
+used `bundle.zip`) with a proper desktop entry, icon, tray support and —
+unlike upstream's own single-file Flatpak — update paths (`flatpak update`
+via this repo's signed repository, Gear Lever delta updates for the
+AppImage, which upstream does not publish at all).
 
 - Upstream: <https://github.com/VinsonGuo/SmartRSS-Linux> ·
   Project page: <https://vinsonguo.github.io/projects/smartrss/>
@@ -23,7 +24,7 @@ register the same desktop entry/app-id and fight over the running instance.
 ```bash
 flatpak remote-add --user --if-not-exists smartrss-linux \
   https://nichu42.github.io/smartrss-linux/flatpak/smartrss-linux.flatpakrepo
-flatpak install --user smartrss-linux com.vinsonguo.flutter_rss_reader
+flatpak install --user smartrss-linux io.github.vinsonguo.SmartRSS
 flatpak update
 ```
 
@@ -34,8 +35,12 @@ repository above for updates.
 
 The Flatpak runs on the Freedesktop runtime, so its GTK stack is bundled and
 consistent everywhere. App data lives in
-`~/.var/app/com.vinsonguo.flutter_rss_reader/data/com.vinsonguo.flutter_rss_reader/`;
+`~/.var/app/io.github.vinsonguo.SmartRSS/data/io.github.vinsonguo.SmartRSS/`;
 see [docs/flatpak.md](docs/flatpak.md) to migrate an existing profile.
+Pre-1.2.63 builds used the old app-id `com.vinsonguo.flutter_rss_reader`;
+that ref stays in the repository (frozen at 1.2.44) so existing installs
+keep a working remote, but they cannot update to the new app-id in place —
+see "Migrating from ≤1.2.44" below.
 
 ## AppImage
 
@@ -53,8 +58,8 @@ and either
   supported). Do not combine with Gear Lever for the same install.
 
 The AppImage uses your system GTK 3 libraries and reuses the profile in
-`~/.local/share/com.vinsonguo.flutter_rss_reader/` — the same directory the
-raw upstream bundle uses, so switching between them loses nothing.
+`~/.local/share/io.github.vinsonguo.SmartRSS/` — the same directory the
+raw upstream tarball uses, so switching between them loses nothing.
 
 AppImage releases include `SHA256SUMS` and a Sigstore provenance attestation:
 
@@ -72,14 +77,15 @@ gh attestation verify SmartRSS-*.AppImage --repo nichu42/smartrss-linux
   GObject loader modules are expected from the host (present on any
   desktop GL stack). The Flatpak needs Flatpak 1.12+ and the Flathub
   remote (for the Freedesktop runtime).
-- **Wayland icon/dock grouping:** the upstream binary has the GTK
-  application-id `com.vinsonguo.flutter_rss_reader` baked in, and Wayland
-  compositors match that id against the desktop-entry filename and
-  `StartupWMClass`. These packages therefore ship the entry under exactly
-  that name (rather than something like `smartrss.desktop`), which is what
-  makes the window show the SmartRSS icon in the dock/taskbar and keeps
-  pinning/grouping working. If you hand-roll a desktop entry instead,
-  name it `com.vinsonguo.flutter_rss_reader.desktop`.
+- **Wayland icon/dock grouping:** since v1.2.63 the upstream binary has
+  the GTK application-id `io.github.vinsonguo.SmartRSS` baked in (earlier
+  releases: `com.vinsonguo.flutter_rss_reader`), and Wayland compositors
+  match that id against the desktop-entry filename and `StartupWMClass`.
+  These packages therefore ship the entry under exactly that name (rather
+  than something like `smartrss.desktop`), which is what makes the window
+  show the SmartRSS icon in the dock/taskbar and keeps pinning/grouping
+  working. If you hand-roll a desktop entry instead, name it
+  `io.github.vinsonguo.SmartRSS.desktop`.
 - **Tray on vanilla GNOME:** install the AppIndicator extension; the tray
   icon itself is drawn by the app in both formats.
 - **If the AppImage does not start** because FUSE mounts are blocked, run it
@@ -87,22 +93,48 @@ gh attestation verify SmartRSS-*.AppImage --repo nichu42/smartrss-linux
 
 ## Migrating from the raw bundle
 
-Your data is already in `~/.local/share/com.vinsonguo.flutter_rss_reader/`.
+Your data is in `~/.local/share/io.github.vinsonguo.SmartRSS/` (pre-1.2.63
+releases: `~/.local/share/com.vinsonguo.flutter_rss_reader/`).
 The AppImage reuses it in place. For the Flatpak, after first launch copy it
 into the sandbox:
 
 ```bash
-cp -a ~/.local/share/com.vinsonguo.flutter_rss_reader/. \
-  ~/.var/app/com.vinsonguo.flutter_rss_reader/data/com.vinsonguo.flutter_rss_reader/
+cp -a ~/.local/share/io.github.vinsonguo.SmartRSS/. \
+  ~/.var/app/io.github.vinsonguo.SmartRSS/data/io.github.vinsonguo.SmartRSS/
 ```
 
 Then remove your old `smartrss.desktop`/wrapper so the menu does not offer
 two SmartRSS entries. Only one instance should run at a time.
 
+## Migrating from ≤1.2.44
+
+Upstream changed the binary's application-id in v1.2.63, so these packages
+changed app-id too. Flatpak cannot update `com.vinsonguo.flutter_rss_reader`
+into `io.github.vinsonguo.SmartRSS` in place (that ref stays frozen at
+1.2.44 in this repository):
+
+1. `flatpak uninstall com.vinsonguo.flutter_rss_reader` (your data is kept
+   unless you also pass `--delete-data`).
+2. Install the new app (`flatpak install --user smartrss-linux
+   io.github.vinsonguo.SmartRSS`, or as an AppImage) and launch it once.
+3. Copy your profile over, AppImage first launch aside:
+
+   ```bash
+   # Flatpak ← old Flatpak
+   cp -a ~/.var/app/com.vinsonguo.flutter_rss_reader/data/com.vinsonguo.flutter_rss_reader/. \
+     ~/.var/app/io.github.vinsonguo.SmartRSS/data/io.github.vinsonguo.SmartRSS/
+   # AppImage ← old AppImage / raw bundle
+   cp -a ~/.local/share/com.vinsonguo.flutter_rss_reader/. \
+     ~/.local/share/io.github.vinsonguo.SmartRSS/
+   ```
+
+   Feed/account settings also live in the profile; if sync is configured,
+   re-syncing is an alternative to copying.
+
 ## How it works and development
 
 GitHub Actions watches upstream releases and, for each new tag, downloads
-the exact `bundle.zip`, verifies its SHA-256 into `build-info.json`,
+the exact `SmartRSS-linux-x64.tar.gz`, verifies its SHA-256 into `build-info.json`,
 repackages it (AppImage via pinned `appimagetool`; Flatpak via
 `flatpak-builder` on the Freedesktop runtime, including source-built
 `libayatana-appindicator`/`libdbusmenu-glib` which the runtime lacks and

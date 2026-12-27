@@ -55,6 +55,7 @@ jobs:
           # revision on forced rebuilds); trust it verbatim.
           upstream_tag="$INPUT_TAG"
           release_tag="$INPUT_RELEASE_TAG"
+          version="${upstream_tag#v}"
           if [ -z "$upstream_tag" ] || [ -z "$release_tag" ]; then
             echo "::error::workflow_call inputs tag/release_tag are required"
             exit 1
@@ -62,7 +63,7 @@ jobs:
 
           {
             echo "upstream_tag=$upstream_tag"
-            echo "version=$upstream_tag"
+            echo "version=$version"
             echo "release_tag=$release_tag"
             echo "should_build=true"
           } >> "$GITHUB_OUTPUT"
@@ -102,7 +103,7 @@ jobs:
           appimage="$(ls dist/SmartRSS-*-x86_64.AppImage)"
           upd_info="$(jq -r .upd_info dist/build-info.json)"
           node tools/assert-appimage.mjs "$appimage" "$upd_info"
-          appstreamcli validate --no-net dist/com.vinsonguo.flutter_rss_reader.metainfo.xml
+          appstreamcli validate --no-net dist/io.github.vinsonguo.SmartRSS.metainfo.xml
 
       - name: Smoke test on the build runner
         run: |
@@ -180,7 +181,7 @@ jobs:
           {
             echo "## SmartRSS $VERSION (unofficial Linux AppImage)"
             echo
-            echo "Repackaged unchanged from the upstream [SmartRSS-Linux](https://github.com/VinsonGuo/SmartRSS-Linux) release \`$VERSION\` — \`bundle.zip\` SHA-256 \`$bundle_sha\` (see \`build-info.json\`)."
+            echo "Repackaged unchanged from the upstream [SmartRSS-Linux](https://github.com/VinsonGuo/SmartRSS-Linux) release \`$VERSION\` — \`SmartRSS-linux-x64.tar.gz\` SHA-256 \`$bundle_sha\` (see \`build-info.json\`)."
             echo
             echo "Install with Gear Lever for automatic delta updates, or run the AppImage directly. Verify with \`sha256sum -c SHA256SUMS\` and \`gh attestation verify\`."
           } > release-notes.md
@@ -203,7 +204,7 @@ jobs:
             dist/SmartRSS-*-x86_64.AppImage \
             dist/SmartRSS-*-x86_64.AppImage.zsync \
             dist/smartrss.png \
-            dist/com.vinsonguo.flutter_rss_reader.metainfo.xml \
+            dist/io.github.vinsonguo.SmartRSS.metainfo.xml \
             dist/SHA256SUMS \
             --clobber
 
@@ -238,6 +239,9 @@ jobs:
     permissions:
       contents: read
       issues: write
+    env:
+      # No checkout in this job; GH_REPO lets gh find the repository.
+      GH_REPO: ${{ github.repository }}
     steps:
       - name: Open or update the build-failure issue
         env:
@@ -266,6 +270,8 @@ jobs:
     permissions:
       contents: read
       issues: write
+    env:
+      GH_REPO: ${{ github.repository }}
     steps:
       - name: Close build-failure issues for this version
         env:

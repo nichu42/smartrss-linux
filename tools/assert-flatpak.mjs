@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const APP_ID = 'com.vinsonguo.flutter_rss_reader';
+const APP_ID = 'io.github.vinsonguo.SmartRSS';
 const [buildDir] = process.argv.slice(2);
 if (!buildDir) {
   console.error('usage: assert-flatpak.mjs <build-dir>');

@@ -73,7 +73,7 @@ jobs:
           else
             upstream_tag="$(gh api repos/VinsonGuo/SmartRSS-Linux/releases/latest --jq .tag_name)"
           fi
-          version="$upstream_tag"
+          version="${upstream_tag#v}"
           base="v$version"
 
           release_exists() {
