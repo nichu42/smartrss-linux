@@ -171,9 +171,9 @@ fi
 
 # Bundle the runtime library closure from the build host into lib/
 # (everything ldd resolves for the binary and its plugins, except the
-# glibc core set). CI builds on ubuntu-24.04, so bundled libraries stay
-# compatible with the documented runtime glibc >= 2.43 floor (set by
-# upstream's bundled WebKit, not by this closure). Libraries already
+# glibc core set). CI builds on ubuntu-26.04; the runtime floor is
+# glibc >= 2.43, set by upstream's bundled WebKit requiring
+# GLIBC_2.42/2.43 symbols from the host libc. Libraries already
 # shipped in the upstream bundle take precedence and are never replaced.
 # dlopen'ed GObject modules (pango/gdk-pixbuf loaders, IM modules) are not
 # part of the ldd closure and remain host-provided.

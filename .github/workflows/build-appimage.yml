@@ -73,14 +73,14 @@ jobs:
     name: Build AppImage
     needs: context
     if: needs.context.outputs.should_build == 'true'
-    # Build on Ubuntu 24.04: upstream's bundled WebKit needs recent
-    # library SONAMEs (libavif16 etc.) that 22.04 does not ship; the
-    # remaining few (ICU 78, libxml2 .16, libjpeg .62, libjxl .0.13) are
-    # built from pinned sources by the build script. The runtime glibc
-    # floor is nevertheless 2.43: upstream's bundled libWPEWebKit
-    # requires GLIBC_2.42/2.43 symbols from the host libc (see the
-    # smoke-2604 job).
-    runs-on: ubuntu-24.04
+    # Build on Ubuntu 26.04: upstream's bundled WebKit needs recent
+    # library SONAMEs/symbols (ICU 78, libxml2 .16, libavif16,
+    # GStreamer >= 1.26) that 24.04 does not ship; the remaining few
+    # (libjpeg .62, libjxl .0.13) are built from pinned sources by the
+    # build script when the host lacks them. Runtime floor is glibc
+    # 2.43 (upstream's WebKit requires GLIBC_2.42/2.43 from the host
+    # libc; see the smoke-2604 job).
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     steps:
@@ -94,7 +94,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             binutils desktop-file-utils appstream imagemagick jq libpng-dev nasm zlib1g-dev \
             libegl1 libgles2 libgl1 \
-            cmake ninja-build libavif16 libenchant-2-2 libgstreamer-gl1.0-0 libgstreamer-plugins-base1.0-0 libgstreamer1.0-0 libharfbuzz-icu0 libhyphen0 libgtk-3-0 libinput10 libjson-glib-1.0-0 libpulse0 libsecret-1-0 libsoup-3.0-0 libwayland-server0 squashfs-tools unzip \
+            cmake ninja-build libavif16 libenchant-2-2 libicu78 libxml2-16 libgstreamer-gl1.0-0 libgstreamer-plugins-base1.0-0 libgstreamer1.0-0 libharfbuzz-icu0 libhyphen0 libgtk-3-0 libinput10 libjson-glib-1.0-0 libpulse0 libsecret-1-0 libsoup-3.0-0 libwayland-server0 squashfs-tools unzip \
             x11-utils xvfb zsync
 
       - name: Build AppImage
