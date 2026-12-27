@@ -90,7 +90,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            binutils desktop-file-utils appstream imagemagick jq nasm zlib1g-dev \
+            binutils desktop-file-utils appstream imagemagick jq libpng-dev nasm zlib1g-dev \
             libegl1 libgles2 libgl1 \
             cmake ninja-build libavif16 libenchant-2-2 libgtk-3-0 libinput10 libjson-glib-1.0-0 libpulse0 libsecret-1-0 libsoup-3.0-0 squashfs-tools unzip \
             x11-utils xvfb zsync
