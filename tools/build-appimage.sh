@@ -172,7 +172,8 @@ fi
 # Bundle the runtime library closure from the build host into lib/
 # (everything ldd resolves for the binary and its plugins, except the
 # glibc core set). CI builds on ubuntu-24.04, so bundled libraries stay
-# compatible with the documented glibc >= 2.39 floor. Libraries already
+# compatible with the documented runtime glibc >= 2.43 floor (set by
+# upstream's bundled WebKit, not by this closure). Libraries already
 # shipped in the upstream bundle take precedence and are never replaced.
 # dlopen'ed GObject modules (pango/gdk-pixbuf loaders, IM modules) are not
 # part of the ldd closure and remain host-provided.
@@ -184,7 +185,7 @@ while IFS= read -r elf; do
   ldd_out="$(LD_LIBRARY_PATH="$APPDIR/lib${EXTRA_LIB_DIRS:+:$EXTRA_LIB_DIRS}" ldd "$elf" 2>/dev/null || true)"
   printf '%s\n' "$ldd_out" | awk '/=> \// {print $3}' >> "$DEP_PATHS"
   # Unresolved on the build host means unresolved on minimal desktops
-  # too (the smoke-2404 job has no system stack). Fail here with the
+  # too (the Fedora smoke job has no system stack). Fail here with the
   # full list instead of one smoke failure per missing library.
   printf '%s\n' "$ldd_out" | awk '/=> not found/ {print $1}' >> "$DEP_MISSING"
 done < <(find "$APPDIR/lib" "$APPDIR/smartrss" -type f 2>/dev/null | sort -u)
