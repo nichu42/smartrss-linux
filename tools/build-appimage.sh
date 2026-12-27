@@ -178,11 +178,21 @@ fi
 # part of the ldd closure and remain host-provided.
 BLACKLIST=" ld-linux-x86-64.so.2 libc.so.6 libm.so.6 libdl.so.2 libpthread.so.0 libstdc++.so.6 libgcc_s.so.1 "
 DEP_PATHS="$(mktemp)"
-trap 'rm -f "$DEP_PATHS"' EXIT
+DEP_MISSING="$(mktemp)"
+trap 'rm -f "$DEP_PATHS" "$DEP_MISSING"' EXIT
 while IFS= read -r elf; do
-  LD_LIBRARY_PATH="$APPDIR/lib${EXTRA_LIB_DIRS:+:$EXTRA_LIB_DIRS}" ldd "$elf" 2>/dev/null \
-    | awk '/=> \// {print $3}' >> "$DEP_PATHS" || true
+  ldd_out="$(LD_LIBRARY_PATH="$APPDIR/lib${EXTRA_LIB_DIRS:+:$EXTRA_LIB_DIRS}" ldd "$elf" 2>/dev/null || true)"
+  printf '%s\n' "$ldd_out" | awk '/=> \// {print $3}' >> "$DEP_PATHS"
+  # Unresolved on the build host means unresolved on minimal desktops
+  # too (the smoke-2404 job has no system stack). Fail here with the
+  # full list instead of one smoke failure per missing library.
+  printf '%s\n' "$ldd_out" | awk '/=> not found/ {print $1}' >> "$DEP_MISSING"
 done < <(find "$APPDIR/lib" "$APPDIR/smartrss" -type f 2>/dev/null | sort -u)
+if [ -s "$DEP_MISSING" ]; then
+  echo "build-appimage: libraries not resolved on this host (install their -dev/runtime packages):" >&2
+  sort -u "$DEP_MISSING" >&2
+  exit 1
+fi
 BUNDLED_COUNT=0
 while IFS= read -r path; do
   if [ -z "$path" ] || [ ! -e "$path" ]; then
