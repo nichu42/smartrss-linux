@@ -90,15 +90,13 @@ require_cmds() {
 
 if [ ! -e "$APPDIR/lib/libicuuc.so.78" ] \
   && ! grep -q 'libicuuc\.so\.78' <<<"$host_ldcache"; then
-  require_cmds "ICU 78" autoconf git
   echo "build-appimage: building ICU 78.1 from source (host lacks libicuuc.so.78)"
-  git clone --depth 1 --branch "release-78.1" \
-    https://github.com/unicode-org/icu.git "$WORK_DIR/icu-src"
-  [ "$(git -C "$WORK_DIR/icu-src" rev-parse HEAD)" = "049e0d6a420629ac7db77256987d083a563287b5" ] \
-    || { echo "build-appimage: ICU checkout is not at the pinned release-78.1 commit" >&2; exit 1; }
+  curl -fsSL --proto '=https' --tlsv1.2 -o "$WORK_DIR/icu.tar.gz" \
+    "https://github.com/unicode-org/icu/releases/download/release-78.1/icu4c-78.1-sources.tgz"
+  echo "6217f58ca39b23127605cfc6c7e0d3475fe4b0d63157011383d716cb41617886  $WORK_DIR/icu.tar.gz" | sha256sum -c - >/dev/null
+  tar -xzf "$WORK_DIR/icu.tar.gz" -C "$WORK_DIR"
   (
-    cd "$WORK_DIR/icu-src/icu4c/source"
-    autoconf
+    cd "$WORK_DIR/icu/source"
     ./configure --prefix="$WORK_DIR/icu-install" --disable-tests --disable-samples
     make -j"$(nproc)"
     make install
