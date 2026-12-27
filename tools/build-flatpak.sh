@@ -69,11 +69,11 @@ META_SDK="$(awk -F= '/^sdk=/ {print $2; exit}' "$WORK_DIR/upstream-checkout/meta
 RUNTIME_NAME="${RUNTIME_NAME:-${META_RUNTIME%%/*}}"
 SDK_NAME="${SDK_NAME:-${META_SDK%%/*}}"
 RUNTIME_VERSION="${RUNTIME_VERSION:-${META_RUNTIME##*/}}"
-[ -n "$RUNTIME_NAME" ] && [ -n "$SDK_NAME" ] && [ -n "$RUNTIME_VERSION" ] || {
+if [ -z "$RUNTIME_NAME" ] || [ -z "$SDK_NAME" ] || [ -z "$RUNTIME_VERSION" ]; then
   echo "build-flatpak: could not parse runtime/sdk from upstream metadata" >&2
   cat "$WORK_DIR/upstream-checkout/metadata" >&2
   exit 1
-}
+fi
 echo "build-flatpak: upstream tag $TAG, runtime ${RUNTIME_NAME}//${RUNTIME_VERSION}"
 
 # Stage only the prebuilt runtime payload (avoid copying upstream /include,
