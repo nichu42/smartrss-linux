@@ -181,12 +181,29 @@ modules:
         commit: 5a7da83447212fe4900fc29ce97430b881caa67e
         submodules: true
 
+  # libenchant: also linked by the bundled libWPEWebKit and absent from
+  # the Freedesktop runtime. Built without spell-check backends (none are
+  # in the SDK; the app then simply has no dictionaries, as before).
+  - name: libenchant
+    buildsystem: autotools
+    config-opts:
+      - --disable-static
+      - --with-hunspell=no
+      - --with-nuspell=no
+      - --with-aspell=no
+      - --with-hspell=no
+      - --with-voikko=no
+    sources:
+      - type: archive
+        url: https://github.com/AbiWord/enchant/releases/download/v2.8.22/enchant-2.8.22.tar.gz
+        sha256: f3e79415f72d9a164093fda774f38744549ce7ce8203e644e3034d858204b32d
+
   - name: smartrss
     buildsystem: simple
     build-commands:
       # Clean up build-only files: vendored intltool (for libdbusmenu) and
       # the libinput chain's headers/pkgconfig/tool binaries.
-      - rm -rf /app/bin/intltoolize /app/bin/intltool-update /app/bin/intltool-extract /app/bin/intltool-merge /app/bin/intltool-prepare /app/bin/intltool-check /app/share/intltool /app/share/aclocal/intltool.m4 /app/bin/libinput /app/bin/mtdev-test /app/include/libinput.h /app/include/libevdev-1.0 /app/include/mtdev.h /app/include/mtdev-mapping.h /app/include/mtdev-plumbing.h /app/lib/pkgconfig/libinput.pc /app/lib/pkgconfig/libevdev.pc /app/lib/pkgconfig/mtdev.pc
+      - rm -rf /app/bin/intltoolize /app/bin/intltool-update /app/bin/intltool-extract /app/bin/intltool-merge /app/bin/intltool-prepare /app/bin/intltool-check /app/share/intltool /app/share/aclocal/intltool.m4 /app/bin/libinput /app/bin/mtdev-test /app/include/libinput.h /app/include/libevdev-1.0 /app/include/mtdev.h /app/include/mtdev-mapping.h /app/include/mtdev-plumbing.h /app/lib/pkgconfig/libinput.pc /app/lib/pkgconfig/libevdev.pc /app/lib/pkgconfig/mtdev.pc /app/include/enchant-2 /app/lib/pkgconfig/enchant-2.pc
 
       # Install the upstream bundle verbatim under /app/smartrss. The binary
       # resolves lib/ and data/flutter_assets/ relative to its own path.
