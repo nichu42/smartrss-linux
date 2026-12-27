@@ -70,9 +70,11 @@ gh attestation verify SmartRSS-*.AppImage --repo nichu42/smartrss-linux
 
 ## Requirements and desktop notes
 
-- **System:** x86_64 Linux, glibc ≥ 2.34 (Ubuntu 22.04+). Both formats
-  bundle their library closure (the AppImage builds its bundled GTK/audio/
-  tray stack on Ubuntu 22.04, so it runs on any newer-glibc desktop). As
+- **System:** x86_64 Linux. The AppImage needs glibc ≥ 2.39 (Ubuntu 24.04
+  or newer) because it bundles its library stack built on Ubuntu 24.04
+  (plus pinned libraries upstream's WebKit requires that no Ubuntu ships,
+  built from source at package time). The Flatpak carries its own
+  Freedesktop runtime, so its host floor is just Flatpak itself. As
   with most GL applications, the mesa EGL vendor driver, fontconfig and
   GObject loader modules are expected from the host (present on any
   desktop GL stack). The Flatpak needs Flatpak 1.12+ and the Flathub

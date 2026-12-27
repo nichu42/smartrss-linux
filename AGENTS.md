@@ -62,7 +62,7 @@ should still be flagged to the author when the upstream PR is sent.
    ImageMagick (refresh it with `tools/make-icons.sh` when the upstream
    icon changes).
 5. Never publish without that format's gate. AppImage: artifact
-   assertions, Xvfb smoke on the build runner **and** Ubuntu 22.04.
+   assertions, Xvfb smoke on the build runner **and** a minimal Ubuntu 24.04 image.
    Flatpak: `assert-flatpak`, binary-ldd sanity via smoke, manifest/
    metainfo validation. Releases start as drafts (AppImage) and are only
    published after download-back verification; the Flatpak repo deploy
@@ -71,7 +71,7 @@ should still be flagged to the author when the upstream PR is sent.
    false`, no write token). Only `publish` jobs get write permissions;
    only the Flatpak publish job may receive `FLATPAK_GPG_PRIVATE_KEY`.
 7. Pin every third-party action to a full commit SHA. Use explicit runner
-   labels (`ubuntu-24.04`, smoke `ubuntu-22.04`), never `ubuntu-latest`
+   labels (`ubuntu-24.04`), never `ubuntu-latest`
    for artifact builds. Tools fetched at build time (appimagetool) are
    pinned by URL **and** SHA-256.
 8. Gear Lever compatibility: the embedded `.upd_info` string is
@@ -124,7 +124,7 @@ should still be flagged to the author when the upstream PR is sent.
   runs regardless of its result. Also hosts the advisory
   `dependency-check` job (never gates).
 - `build-appimage.yml`: reusable pipeline (`workflow_call` only) —
-  `context` → `build` → `smoke-2204` → `publish`, plus
+  `context` → `build` → `smoke-2404` → `publish`, plus
   `report-failure`/`report-success` issue bookkeeping.
 - `flatpak.yml`: reusable pipeline (`workflow_call`) + push canaries on
   packaging paths (build+smoke, publish gated off). Jobs: `context` →

@@ -98,6 +98,12 @@ const conditionalLibs = [
   'libinput.so.10',
   'libenchant-2.so.2',
   'libjxl.so.0.13',
+  'libicuuc.so.78',
+  'libicudata.so.78',
+  'libicui18n.so.78',
+  'libxml2.so.16',
+  'libjpeg.so.62',
+  'libavif.so.16',
 ];
 for (const lib of conditionalLibs) {
   check(

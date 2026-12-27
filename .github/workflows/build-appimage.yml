@@ -73,9 +73,12 @@ jobs:
     name: Build AppImage
     needs: context
     if: needs.context.outputs.should_build == 'true'
-    # Build on the oldest supported Ubuntu so the bundled ldd closure
-    # stays compatible with the glibc >= 2.34 floor (see build script).
-    runs-on: ubuntu-22.04
+    # Build on Ubuntu 24.04: upstream's bundled WebKit needs recent
+    # library SONAMEs (libavif16 etc.) that 22.04 does not ship; the
+    # remaining few (ICU 78, libxml2 .16, libjpeg .62, libjxl .0.13) are
+    # built from pinned sources by the build script. The glibc floor is
+    # therefore 2.39 (see build script).
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
@@ -87,9 +90,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            binutils desktop-file-utils appstream imagemagick jq \
+            autoconf binutils desktop-file-utils appstream imagemagick jq nasm zlib1g-dev \
             libegl1 libgles2 libgl1 \
-            cmake ninja-build libenchant-2-2 libgtk-3-0 libinput10 libjson-glib-1.0-0 libpulse0 libsecret-1-0 libsoup-3.0-0 squashfs-tools unzip \
+            cmake ninja-build libavif16 libenchant-2-2 libgtk-3-0 libinput10 libjson-glib-1.0-0 libpulse0 libsecret-1-0 libsoup-3.0-0 squashfs-tools unzip \
             x11-utils xvfb zsync
 
       - name: Build AppImage
@@ -120,10 +123,10 @@ jobs:
           path: appimage-dist.tar
           if-no-files-found: error
 
-  smoke-2204:
-    name: Smoke test (Ubuntu 22.04)
+  smoke-2404:
+    name: Smoke test (Ubuntu 24.04)
     needs: build
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
@@ -153,8 +156,8 @@ jobs:
 
   publish:
     name: Publish release
-    needs: [context, smoke-2204]
-    if: ${{ needs.smoke-2204.result == 'success' && (github.event_name == 'schedule' || inputs.publish) }}
+    needs: [context, smoke-2404]
+    if: ${{ needs.smoke-2404.result == 'success' && (github.event_name == 'schedule' || inputs.publish) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -233,8 +236,8 @@ jobs:
 
   report-failure:
     name: Report build failure
-    needs: [context, build, smoke-2204, publish]
-    if: ${{ always() && github.event_name == 'schedule' && (needs.build.result == 'failure' || needs.smoke-2204.result == 'failure' || needs.publish.result == 'failure') }}
+    needs: [context, build, smoke-2404, publish]
+    if: ${{ always() && github.event_name == 'schedule' && (needs.build.result == 'failure' || needs.smoke-2404.result == 'failure' || needs.publish.result == 'failure') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read

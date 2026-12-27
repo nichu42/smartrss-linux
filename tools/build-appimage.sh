@@ -22,8 +22,9 @@
 #
 # Requires: curl, tar, node, readelf (binutils), zsyncmake (zsync package),
 # ImageMagick only for tools/make-icons.sh (icons are committed).
-# cmake/ninja/git additionally, only on hosts without libjxl.so.0.13
-# (the script then builds the pinned libjxl 0.13.0 from source).
+# cmake/ninja/git/autoconf/nasm additionally, only on hosts lacking the
+# pinned SONAMEs (ICU 78, libxml2 .16, libjpeg .62, libjxl .0.13); the
+# script then builds those libraries from pinned sources.
 
 set -euo pipefail
 
@@ -67,27 +68,90 @@ cp -a "$WORK_DIR/unpacked/." "$APPDIR/"
 fix_lib_soname_symlinks "$APPDIR/lib"
 chmod +x "$APPDIR/smartrss"
 
-# libjxl.so.0.13 (hard-linked by the bundled libWPEWebKit) is unavailable
-# on Ubuntu 22.04 (jammy ships 0.6). When the host cannot provide it,
-# build the pinned v0.13.0 release from source and let the closure scan
-# below bundle it and its deps. Hosts with libjxl.so.0.13 skip this.
+# The bundled libWPEWebKit hard-links bleeding-edge SONAMEs that even
+# Ubuntu 24.04 does not ship (ICU 78, libxml2 .16, libjpeg .62,
+# libjxl .0.13). When the host cannot provide one, build the pinned
+# release from source into $WORK_DIR and let the closure scan below
+# bundle it (plus its deps). Hosts that already provide a library skip
+# its build. EXTRA_LIB_DIRS is the colon-separated search path the
+# scan adds after $APPDIR/lib.
 EXTRA_LIB_DIRS=""
 host_ldcache="$(ldconfig -p 2>/dev/null || true)"
+add_extra_lib_dir() {
+  EXTRA_LIB_DIRS="${EXTRA_LIB_DIRS:+$EXTRA_LIB_DIRS:}$1"
+}
+require_cmds() {
+  local lib="$1"; shift
+  local cmd
+  for cmd in "$@"; do
+    command -v "$cmd" >/dev/null 2>&1 || { echo "build-appimage: missing command: $cmd (needed to build $lib, absent on this host)" >&2; exit 1; }
+  done
+}
+
+if [ ! -e "$APPDIR/lib/libicuuc.so.78" ] \
+  && ! grep -q 'libicuuc\.so\.78' <<<"$host_ldcache"; then
+  require_cmds "ICU 78" autoconf git
+  echo "build-appimage: building ICU 78.1 from source (host lacks libicuuc.so.78)"
+  git clone --depth 1 --branch "release-78.1" \
+    https://github.com/unicode-org/icu.git "$WORK_DIR/icu-src"
+  [ "$(git -C "$WORK_DIR/icu-src" rev-parse HEAD)" = "049e0d6a420629ac7db77256987d083a563287b5" ] \
+    || { echo "build-appimage: ICU checkout is not at the pinned release-78.1 commit" >&2; exit 1; }
+  (
+    cd "$WORK_DIR/icu-src/icu4c/source"
+    autoconf
+    ./configure --prefix="$WORK_DIR/icu-install" --disable-tests --disable-samples
+    make -j"$(nproc)"
+    make install
+  )
+  add_extra_lib_dir "$WORK_DIR/icu-install/lib"
+fi
+
+if [ ! -e "$APPDIR/lib/libxml2.so.16" ] \
+  && ! grep -q 'libxml2\.so\.16' <<<"$host_ldcache"; then
+  echo "build-appimage: building libxml2 2.14.6 from source (host lacks libxml2.so.16)"
+  curl -fsSL --proto '=https' --tlsv1.2 -o "$WORK_DIR/libxml2.tar.xz" \
+    "https://download.gnome.org/sources/libxml2/2.14/libxml2-2.14.6.tar.xz"
+  echo "7ce458a0affeb83f0b55f1f4f9e0e55735dbfc1a9de124ee86fb4a66b597203a  $WORK_DIR/libxml2.tar.xz" | sha256sum -c - >/dev/null
+  tar -xJf "$WORK_DIR/libxml2.tar.xz" -C "$WORK_DIR"
+  (
+    cd "$WORK_DIR/libxml2-2.14.6"
+    ./configure --prefix="$WORK_DIR/libxml2-install" --disable-static \
+      --without-icu --without-python --without-readline --without-lzma
+    make -j"$(nproc)"
+    make install
+  )
+  add_extra_lib_dir "$WORK_DIR/libxml2-install/lib"
+fi
+
+if [ ! -e "$APPDIR/lib/libjpeg.so.62" ] \
+  && ! grep -q 'libjpeg\.so\.62' <<<"$host_ldcache"; then
+  require_cmds "mozjpeg (libjpeg.so.62)" cmake ninja git nasm
+  echo "build-appimage: building mozjpeg 4.1.1 from source (host lacks libjpeg.so.62)"
+  git clone --depth 1 --branch "v4.1.1" --recurse-submodules --shallow-submodules \
+    https://github.com/mozilla/mozjpeg.git "$WORK_DIR/mozjpeg-src"
+  [ "$(git -C "$WORK_DIR/mozjpeg-src" rev-parse HEAD)" = "a2d2907ff023227e80c1e4efa809812410275a12" ] \
+    || { echo "build-appimage: mozjpeg checkout is not at the pinned v4.1.1 commit" >&2; exit 1; }
+  cmake -S "$WORK_DIR/mozjpeg-src" -B "$WORK_DIR/mozjpeg-build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX="$WORK_DIR/mozjpeg-install" \
+    -DCMAKE_INSTALL_LIBDIR=lib \
+    -DENABLE_SHARED=ON -DENABLE_STATIC=OFF -DWITH_TURBOJPEG=OFF -DWITH_JAVA=OFF
+  cmake --build "$WORK_DIR/mozjpeg-build" -j"$(nproc)"
+  cmake --install "$WORK_DIR/mozjpeg-build"
+  add_extra_lib_dir "$WORK_DIR/mozjpeg-install/lib"
+fi
+
 if [ ! -e "$APPDIR/lib/libjxl.so.0.13" ] \
   && ! grep -q 'libjxl\.so\.0\.13' <<<"$host_ldcache"; then
-  for cmd in cmake ninja git; do
-    command -v "$cmd" >/dev/null 2>&1 || { echo "build-appimage: missing command: $cmd (needed to build libjxl 0.13, absent on this host)" >&2; exit 1; }
-  done
+  require_cmds "libjxl 0.13" cmake ninja git
   echo "build-appimage: building libjxl v0.13.0 from source (host lacks libjxl.so.0.13)"
-  JXL_SRC="$WORK_DIR/libjxl-src"
-  JXL_PREFIX="$WORK_DIR/libjxl-install"
   git clone --depth 1 --branch "v0.13.0" --recurse-submodules --shallow-submodules \
-    https://github.com/libjxl/libjxl.git "$JXL_SRC"
-  [ "$(git -C "$JXL_SRC" rev-parse HEAD)" = "5a7da83447212fe4900fc29ce97430b881caa67e" ] \
+    https://github.com/libjxl/libjxl.git "$WORK_DIR/libjxl-src"
+  [ "$(git -C "$WORK_DIR/libjxl-src" rev-parse HEAD)" = "5a7da83447212fe4900fc29ce97430b881caa67e" ] \
     || { echo "build-appimage: libjxl checkout is not at the pinned v0.13.0 commit" >&2; exit 1; }
-  cmake -S "$JXL_SRC" -B "$WORK_DIR/libjxl-build" -G Ninja \
+  cmake -S "$WORK_DIR/libjxl-src" -B "$WORK_DIR/libjxl-build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_INSTALL_PREFIX="$JXL_PREFIX" \
+    -DCMAKE_INSTALL_PREFIX="$WORK_DIR/libjxl-install" \
     -DCMAKE_INSTALL_LIBDIR=lib \
     -DBUILD_TESTING=OFF \
     -DJPEGXL_ENABLE_TOOLS=OFF \
@@ -100,13 +164,13 @@ if [ ! -e "$APPDIR/lib/libjxl.so.0.13" ] \
     -DJPEGXL_ENABLE_JNI=OFF
   cmake --build "$WORK_DIR/libjxl-build" -j"$(nproc)"
   cmake --install "$WORK_DIR/libjxl-build"
-  EXTRA_LIB_DIRS="$JXL_PREFIX/lib"
+  add_extra_lib_dir "$WORK_DIR/libjxl-install/lib"
 fi
 
 # Bundle the runtime library closure from the build host into lib/
 # (everything ldd resolves for the binary and its plugins, except the
-# glibc core set). CI builds on ubuntu-22.04, so bundled libraries stay
-# compatible with the documented glibc >= 2.34 floor. Libraries already
+# glibc core set). CI builds on ubuntu-24.04, so bundled libraries stay
+# compatible with the documented glibc >= 2.39 floor. Libraries already
 # shipped in the upstream bundle take precedence and are never replaced.
 # dlopen'ed GObject modules (pango/gdk-pixbuf loaders, IM modules) are not
 # part of the ldd closure and remain host-provided.
