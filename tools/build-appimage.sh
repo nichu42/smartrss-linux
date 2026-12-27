@@ -132,6 +132,7 @@ if [ ! -e "$APPDIR/lib/libjpeg.so.62" ] \
   cmake -S "$WORK_DIR/mozjpeg-src" -B "$WORK_DIR/mozjpeg-build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$WORK_DIR/mozjpeg-install" \
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DCMAKE_INSTALL_LIBDIR="$WORK_DIR/mozjpeg-install/lib" \
     -DENABLE_SHARED=ON -DENABLE_STATIC=OFF -DWITH_TURBOJPEG=OFF -DWITH_JAVA=OFF
   cmake --build "$WORK_DIR/mozjpeg-build" -j"$(nproc)"
@@ -152,6 +153,7 @@ if [ ! -e "$APPDIR/lib/libjxl.so.0.13" ] \
   [ "$(git -C "$WORK_DIR/libjxl-src" rev-parse HEAD)" = "5a7da83447212fe4900fc29ce97430b881caa67e" ] \
     || { echo "build-appimage: libjxl checkout is not at the pinned v0.13.0 commit" >&2; exit 1; }
   cmake -S "$WORK_DIR/libjxl-src" -B "$WORK_DIR/libjxl-build" -G Ninja \
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$WORK_DIR/libjxl-install" \
     -DCMAKE_INSTALL_LIBDIR=lib \
