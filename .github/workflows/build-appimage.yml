@@ -161,7 +161,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libegl1 libgles2 libgl1 x11-utils xvfb
+            libegl1 libgles2 libgl1 libfontconfig1 libgbm1 libwayland-client0 \
+            libwayland-egl1 libwayland-server0 x11-utils xvfb
 
       - name: Smoke test extracted AppImage
         run: |

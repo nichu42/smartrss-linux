@@ -193,11 +193,12 @@ fix_lib_soname_symlinks "$APPDIR/lib"
 
 # Bundle the runtime library closure from the build host into lib/
 # (everything ldd resolves for the binary, its plugins, and WPE helpers,
-# except the glibc/libstdc++ core set). CI builds on ubuntu-24.04, so the
-# runtime floor is glibc >= 2.39 (matching Ubuntu 24.04+, Fedora 40+,
-# Debian 13+, Arch, etc.). Libraries already in $APPDIR/lib take precedence
-# and are never replaced.
-BLACKLIST=" ld-linux-x86-64.so.2 libc.so.6 libm.so.6 libdl.so.2 libpthread.so.0 libstdc++.so.6 libgcc_s.so.1 "
+# except the standard AppImage host-ABI set: glibc/libstdc++, GPU/GL/DRM/GBM,
+# Wayland/X11 core protocol libs, and fontconfig/expat, which must match the
+# host's Mesa/NVIDIA drivers and /etc/fonts). CI builds on ubuntu-24.04, so
+# the runtime floor is glibc >= 2.38/2.39. Libraries already in $APPDIR/lib
+# take precedence and are never replaced.
+BLACKLIST=" ld-linux-x86-64.so.2 libc.so.6 libm.so.6 libdl.so.2 libpthread.so.0 librt.so.1 libstdc++.so.6 libgcc_s.so.1 libEGL.so.1 libGLESv2.so.2 libGL.so.1 libGLX.so.0 libGLdispatch.so.0 libdrm.so.2 libgbm.so.1 libwayland-client.so.0 libwayland-egl.so.1 libwayland-server.so.0 libX11.so.6 libX11-xcb.so.1 libxcb.so.1 libfontconfig.so.1 libexpat.so.1 "
 DEP_PATHS="$(mktemp)"
 DEP_MISSING="$(mktemp)"
 trap 'rm -f "$DEP_PATHS" "$DEP_MISSING"' EXIT
@@ -221,6 +222,7 @@ while IFS= read -r path; do
   fi
   base="$(basename "$path")"
   case "$BLACKLIST" in *" $base "*) continue ;; esac
+  case "$base" in libdrm_*.so*) continue ;; esac
   [ -e "$APPDIR/lib/$base" ] && continue
   cp -L "$path" "$APPDIR/lib/$base"
   BUNDLED_COUNT=$((BUNDLED_COUNT + 1))
@@ -228,21 +230,6 @@ done < <(sort -u "$DEP_PATHS")
 echo "build-appimage: bundled $BUNDLED_COUNT host libraries into lib/"
 fix_lib_soname_symlinks "$APPDIR/lib"
 [ -e "$APPDIR/lib/libpulse.so.0" ] || echo "build-appimage: WARNING: libpulse.so.0 was not bundled (missing on build host?)" >&2
-
-# dlopen'ed at runtime by the Flutter engine (not in any DT_NEEDED closure):
-# EGL/GLES/GL dispatch libraries. Their DRI driver modules remain
-# host-provided, as with most GL-bundling AppImages.
-EXTRA_COUNT=0
-ldcache="$(ldconfig -p 2>/dev/null || true)"
-for lib in libEGL.so.1 libGLESv2.so.2 libGL.so.1 libGLX.so.0 libGLdispatch.so.0; do
-  src="$(printf '%s\n' "$ldcache" | awk -v l="$lib" '$1 == l && !found {print $NF; found=1}')"
-  if [ -n "$src" ] && [ -e "$src" ] && [ ! -e "$APPDIR/lib/$lib" ]; then
-    cp -L "$src" "$APPDIR/lib/$lib"
-    EXTRA_COUNT=$((EXTRA_COUNT + 1))
-  fi
-done
-echo "build-appimage: bundled $EXTRA_COUNT dlopen'ed GL libraries into lib/"
-[ -e "$APPDIR/lib/libEGL.so.1" ] || echo "build-appimage: WARNING: libEGL.so.1 not bundled (install libegl1 on the build host)" >&2
 
 # The binary loads assets/images/icon.png relative to cwd; the bundle keeps
 # it at data/flutter_assets/assets/images/icon.png. Bridge the gap.

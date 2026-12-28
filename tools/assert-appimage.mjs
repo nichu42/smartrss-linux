@@ -145,14 +145,15 @@ check(
   fs.existsSync(path.join(root, 'lib/libgtk-3.so.0')),
   'GTK3 bundled from the build-host ldd closure',
 );
-check(
-  fs.existsSync(path.join(root, 'lib/libEGL.so.1')),
-  'libEGL bundled (Flutter dlopens it at runtime)',
-);
-check(
-  fs.existsSync(path.join(root, 'lib/libGLESv2.so.2')),
-  'libGLESv2 bundled (Flutter dlopens it at runtime)',
-);
+// Host-ABI GPU/GL/DRM/fontconfig libraries must NOT be bundled: shipping
+// older Ubuntu libEGL/libdrm/libgbm/libfontconfig breaks hardware EGL
+// contexts against newer host Mesa/NVIDIA drivers (standard AppImage excludelist).
+for (const hostLib of ['libEGL.so.1', 'libGLESv2.so.2', 'libdrm.so.2', 'libgbm.so.1', 'libfontconfig.so.1']) {
+  check(
+    !fs.existsSync(path.join(root, `lib/${hostLib}`)),
+    `${hostLib} left to host (AppImage GPU/fontconfig ABI rule)`,
+  );
+}
 
 // assets symlink bridges the binary's relative icon lookup.
 const assetsTarget = path.join(root, 'assets/images/icon.png');
